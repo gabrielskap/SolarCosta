@@ -6,12 +6,12 @@
 // depois. O motor compartilhado calcula a prévia e a API recalcula o snapshot.
 
 import { entradaSolarSchema, resultadosProposta } from '../schemas/propostaSolar.js';
-import { type CalculoSolar, type EntradaSolar } from '../domain/propostaSolar.js';
+import { quantidadeInstaladaDaProposta, type CalculoSolar, type EntradaSolar } from '../domain/propostaSolar.js';
 import { calcularFinanciamento, temPrecisao } from '../domain/financiamento.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { levantamentoTelhadoSchema } from '../schemas/levantamentoTelhado.js';
-import { consultar, consultarUm, emTransacao } from '../db.js';
+import { consultar, consultarUm, emTransacao, type Cliente } from '../db.js';
 import { asyncHandler, naoEncontrado, AppError } from '../errors.js';
 import { ator, exigirLogin, exigirPermissao, type RequestAutenticado } from '../auth/middleware.js';
 
@@ -194,11 +194,38 @@ function financiamento(d: DadosProposta) {
 function exigirFinanciamentoCompleto(f: ReturnType<typeof calcularFinanciamento>) {
   if (!f.completo) throw new AppError(422, Object.values(f.erros).join(' '), 'financiamento_incompleto');
 }
-function recalcular(d:DadosProposta): CalculoSolar | undefined {
+async function contarModulosEquipamentos(cliente: Cliente, itens: DadosProposta['itens']): Promise<number> {
+  const equipamentos = itens.flatMap<Pick<DadosProposta['itens'][number], 'produto_id' | 'qtd'>>(
+    item => item.componentes.length ? item.componentes : [item],
+  );
+  const produtosIds = equipamentos.flatMap(item => item.produto_id ? [item.produto_id] : []);
+  if (produtosIds.length === 0) return 0;
+  const { rows } = await cliente.query<{ id: string }>(
+    `SELECT id FROM "SolarCosta_Produtos" WHERE id = ANY($1::uuid[]) AND tipo_codigo = 'modulo'`,
+    [produtosIds],
+  );
+  const modulosIds = new Set(rows.map(row => row.id));
+  return equipamentos.reduce((total, item) => total + (
+    item.produto_id && modulosIds.has(item.produto_id.toLowerCase()) ? item.qtd : 0
+  ), 0);
+}
+
+async function recalcular(d: DadosProposta, cliente: Cliente): Promise<CalculoSolar | undefined> {
   const f = financiamento(d);
   // A entrada em reais também é derivada para propostas legadas sem snapshot solar.
   d.entrada_financiamento_valor = f.entradaValor;
   if(!d.calculo_solar) return;
+  const modulosLevantamento = d.levantamento_telhado?.placas.length;
+  const modo = d.calculo_solar.entradas.modo;
+  const modulosEquipamentos = modo === 'tecnico' && !modulosLevantamento
+    ? await contarModulosEquipamentos(cliente, d.itens)
+    : 0;
+  const quantidadeInstalada = quantidadeInstaladaDaProposta(
+    modo, modulosLevantamento, modulosEquipamentos, d.calculo_solar.entradas.quantidadePrevista,
+  );
+  if (quantidadeInstalada !== null && !Number.isInteger(quantidadeInstalada)) {
+    throw new AppError(422, 'A quantidade de módulos deve ser um número inteiro.', 'quantidade_modulos_invalida');
+  }
   const investimento = d.valor_total_ajustado ?? d.itens.reduce((s,i)=>s+i.qtd*i.valor_unit,0);
   const parcelas=d.forma_pagamento==='financiamento' && f.completo ? d.parcelas_financiamento! : 0;
   const e={...(d.calculo_solar.entradas as EntradaSolar),moduloWp:d.modulo_wp,perdasPct:d.perdas_pct,tarifa:d.tarifa_kwh,
@@ -208,7 +235,7 @@ function recalcular(d:DadosProposta): CalculoSolar | undefined {
     investimento,parcelas,parcela:parcelas>0?f.parcela:0,
     considerarParcelasPayback:d.forma_pagamento==='financiamento' && d.calculo_solar.entradas.considerarParcelasPayback===true,
     entradaFinanciamento:f.entradaValor,
-    quantidadeInstalada:d.levantamento_telhado?d.levantamento_telhado.placas.length:null};
+    quantidadeInstalada};
   const {calculo,campos}=resultadosProposta(e);
   if (d.forma_pagamento === 'financiamento' && !f.completo) {
     calculo.erros.push(...Object.values(f.erros));
@@ -218,7 +245,7 @@ function recalcular(d:DadosProposta): CalculoSolar | undefined {
   Object.assign(d,campos);
   return calculo;
 }
-async function guardarCalculo(cliente:import('../db.js').Cliente,id:string,calculo:CalculoSolar|undefined) {
+async function guardarCalculo(cliente:Cliente,id:string,calculo:CalculoSolar|undefined) {
   if(calculo) await cliente.query('UPDATE "SolarCosta_Propostas" SET calculo_solar=$2::jsonb WHERE id=$1',[id,JSON.stringify(calculo)]);
 }
 
@@ -309,8 +336,11 @@ async function carregarProposta(id: string) {
   // Volta plano e ordenado; quem remonta a hierarquia kit -> componentes é o
   // mapper do front, a partir de item_pai_id.
   const itens = await consultar(
-    `SELECT id, produto_id, kit_id, item_pai_id, descricao, qtd, valor_unit, total, ordem
-       FROM "SolarCosta_PropostaItens" WHERE proposta_id = $1 ORDER BY ordem`,
+    `SELECT i.id, i.produto_id, i.kit_id, i.item_pai_id, i.descricao, i.qtd, i.valor_unit, i.total, i.ordem,
+            p.tipo_codigo AS tipo_produto
+       FROM "SolarCosta_PropostaItens" i
+       LEFT JOIN "SolarCosta_Produtos" p ON p.id = i.produto_id
+      WHERE i.proposta_id = $1 ORDER BY i.ordem`,
     [id],
   );
 
@@ -379,9 +409,8 @@ propostasRouter.post(
       d.crea = registro;
       d.conselho_profissional = usuario.tipo_profissional === 'tecnico' ? 'CRT' : 'CREA';
     }
-    const calculo = recalcular(d);
-
     const id = await emTransacao(async (cliente) => {
+      const calculo = await recalcular(d, cliente);
       const { rows } = await cliente.query(
         `INSERT INTO "SolarCosta_Propostas" (
             lead_id, cliente_nome, cpf_cnpj, telefone, email, endereco, cidade,
@@ -492,14 +521,17 @@ propostasRouter.put(
       d.crea = registro;
       d.conselho_profissional = usuario.tipo_profissional === 'tecnico' ? 'CRT' : 'CREA';
     }
-    const calculo = recalcular(d);
-
     await emTransacao(async (cliente) => {
       const { rows: atual } = await cliente.query(
         `SELECT numero, status::text AS status, calculo_solar, economia_anual FROM "SolarCosta_Propostas"
-          WHERE id = $1 AND excluido_em IS NULL`, [id]);
+          WHERE id = $1 AND excluido_em IS NULL FOR UPDATE`, [id]);
       if (atual.length === 0) throw naoEncontrado('Proposta');
+      // Proposta aceita virou base de contrato: não se reescreve.
+      if (atual[0]!.status === 'aceita') {
+        throw new AppError(409, 'Proposta já aceita não pode ser alterada.', 'proposta_fechada');
+      }
 
+      const calculo = await recalcular(d, cliente);
       if(atual[0]!.calculo_solar && !calculo) throw new AppError(422,'A proposta exige as premissas do cálculo salvo.','calculo_obrigatorio');
       if (atual[0]!.status !== 'rascunho' && d.forma_pagamento === 'financiamento') exigirFinanciamentoCompleto(financiamento(d));
       if(atual[0]!.status!=='rascunho' && calculo && !calculo.completo) throw new AppError(422,'Revise os dados antes de atualizar uma proposta emitida.','calculo_incompleto');
@@ -507,10 +539,6 @@ propostasRouter.put(
       // apenas o efeito do financiamento, sem confiar na economia enviada pelo cliente.
       if (!calculo && d.forma_pagamento === 'financiamento') {
         d.economia_mensal = Number(atual[0]!.economia_anual ?? 0) / 12 - financiamento(d).parcela;
-      }
-      // Proposta aceita virou base de contrato: não se reescreve.
-      if (atual[0]!.status === 'aceita') {
-        throw new AppError(409, 'Proposta já aceita não pode ser alterada.', 'proposta_fechada');
       }
 
       await cliente.query(

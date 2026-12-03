@@ -39,7 +39,8 @@ const bundle = await build({
     window.renderMode=(modo,extra={})=>{window.salva=null;window.abriuPDF=false;window.toast=null;
       const proposta={...p,...extra};
       root.render(modo==='formulario'||modo==='nova'?<ProposalCalculatorView key={++chave} propostaExistente={modo==='nova'?undefined:proposta}
-        propostas={[]} produtos={[]} kits={[]} leads={[]} config={{google_maps_ativo:false,parametros:[],concessionarias:[],telhados:[]}}
+        propostas={[]} produtos={[{id:'modulo-catalogo',nome:'Painel de catálogo',tipo:'modulo'}]}
+        kits={[]} leads={[]} config={{google_maps_ativo:false,parametros:[],concessionarias:[],telhados:[]}}
         currentUser={{id:'qa',nome:'Teste',cargo:'Administrador'}}
         onSaveProposal={async p=>{window.salva=p;return p;}} onOpenPDF={()=>{window.abriuPDF=true;}}
         showToast={(...args)=>{window.toast=args;}} />:
@@ -85,6 +86,10 @@ try {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,v);
     el.dispatchEvent(new Event('input',{bubbles:true}));},String(valor));};
   const clicar=async(t)=>{await page.evaluate(t=>[...document.querySelectorAll('button')].find(b=>b.innerText.includes(t)).click(),t);};
+  const abrirEtapa=async(numero)=>{
+    await page.$eval(`[aria-controls~="proposta-etapa-${numero}"]`,botao=>botao.click());
+    await page.waitForSelector(`#proposta-etapa-${numero}`,{visible:true});
+  };
   const campo=label=>page.$eval(`[aria-label="${label}"]`,el=>Number(el.value));
   assert.equal(await campo('Valor da parcela'),647.66);assert.equal(await campo('Total com entrada'),23315.76);assert.equal(await campo('Juros totais'),7325.76);
   await preencher('Prazo do financiamento (meses)',13);
@@ -96,7 +101,7 @@ try {
   await preencher('Juros mensais (%)','');
   await page.waitForFunction(()=>document.body.innerText.includes('Aguardando simulação'));
   await clicar('Salvar alterações');await page.waitForFunction(()=>window.salva.jurosFinanciamentoMesPct===undefined);
-  await clicar('Gerar proposta em PDF');
+  await clicar('Gerar PDF');
   assert.equal(await page.evaluate(()=>window.abriuPDF),false);
   assert.equal(await page.evaluate(()=>window.toast[0]),'Financiamento incompleto');
   await render('formulario',{parcelasFinanciamento:null,jurosFinanciamentoMesPct:null});
@@ -112,6 +117,7 @@ try {
   await clicar('Salvar alterações');await page.waitForFunction(()=>window.salva?.financiamentoAjustes?.totalPago===23000);
   assert.deepEqual(await page.evaluate(()=>window.salva.financiamentoAjustes),ajustes);
   assert.equal(await page.evaluate(()=>window.salva.calculoSolar.entradas.parcela),600);
+  await abrirEtapa(4);
   await page.$eval('[aria-label="Entrada (%)"]',e=>{e.parentElement.parentElement.parentElement.parentElement.dataset.qa='pagamento';});
   await (await page.$('[data-qa="pagamento"]')).screenshot({path:join(destino,'formulario-desktop.png')});
   await page.setViewport({width:390,height:844,deviceScaleFactor:1});
@@ -129,31 +135,27 @@ try {
   await page.$eval('#root', e => { e.style.maxWidth='1100px'; e.style.margin='0 auto'; });
   for (const largura of [1280,1024,768,390,320]) {
     await page.setViewport({width:largura,height:900,deviceScaleFactor:1});
-    const etapas=largura<768?[1,2,3,4,5]:[0];
-    for (const etapa of etapas) {
-      if(etapa) await page.$eval(`#proposta-etapas button:nth-child(${etapa})`,e=>e.click());
+    for (const etapa of [1,2,3,4,5]) {
+      await abrirEtapa(etapa);
       await page.evaluate(()=>new Promise(r=>requestAnimationFrame(r)));
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true,`página cabe em ${largura}px, etapa ${etapa}`);
       const semNome=await page.$$eval('input,select,textarea',els=>els.filter(e=>e.getClientRects().length&&!e.labels?.length&&!e.getAttribute('aria-label')).map(e=>e.outerHTML));
       assert.deepEqual(semNome,[],`campos identificados em ${largura}px, etapa ${etapa}`);
-      if(etapa===2||etapa===0) {
-        const acordeao=await page.$('.proposta-premissas > button');
-        if(await acordeao.evaluate(e=>e.getAttribute('aria-expanded')!=='true')) {
-          await acordeao.focus();await page.keyboard.press('Enter');
-        }
-        assert.equal(await acordeao.evaluate(e=>e.getAttribute('aria-expanded')),'true','premissas abrem pelo teclado');
-        for(const aba of ['Consumo & UCs','HSP Mensal','Parâmetros do Sistema']) {
-          const achou=await page.evaluate(t=>{const b=[...document.querySelectorAll('.proposta-premissas button')].find(b=>b.textContent.trim().startsWith(t));b?.click();return !!b;},aba);
-          assert(achou,`aba ${aba} disponível`);
+      if(etapa===2) {
+        const abas = await page.$$('[aria-label="Premissas do dimensionamento"] button');
+        for(const indice of [1,2,3]) {
+          const aba = abas[indice];
+          await aba.focus();
+          await page.keyboard.press('Enter');
+          assert.equal(await aba.evaluate(el=>el.getAttribute('aria-current')),'true','premissas acessíveis pelo teclado');
           await page.evaluate(()=>new Promise(r=>requestAnimationFrame(r)));
-          assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true,`premissas cabem em ${largura}px, aba ${aba}`);
+          assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true,`premissas cabem em ${largura}px`);
         }
-        await acordeao.click();
       }
-      if(largura===390&&etapa) await (await page.$(`#proposta-etapa-${etapa}`)).screenshot({path:join(destino,`etapa-${etapa}-mobile.png`)});
-      if(largura===1280) for(const numero of [1,2,3,4,5]) await (await page.$(`#proposta-etapa-${numero}`)).screenshot({path:join(destino,`etapa-${numero}-desktop.png`)});
+      if(largura===390) await (await page.$(`#proposta-etapa-${etapa}`)).screenshot({path:join(destino,`etapa-${etapa}-mobile.png`)});
+      if(largura===1280) await (await page.$(`#proposta-etapa-${etapa}`)).screenshot({path:join(destino,`etapa-${etapa}-desktop.png`)});
     }
-    if(largura<768) await page.$eval('#proposta-etapas button:nth-child(4)',e=>e.click());
+    await abrirEtapa(4);
     for(const [indice,modo] of ['avista','cartao','financiamento'].entries()) {
       await page.$$eval('[aria-label="Modalidade de pagamento"] button',(bs,i)=>bs[i].click(),indice);
       await page.evaluate(()=>new Promise(r=>requestAnimationFrame(r)));
@@ -168,8 +170,7 @@ try {
   }
   await page.$eval('#root', e => { e.style.maxWidth=''; e.style.margin=''; });
   await page.setViewport({width:1440,height:1080,deviceScaleFactor:1});
-  // Fio B: entrada manual, recálculo imediato, persistência e memória da conta no PDF.
-  const inputFio=async(rotulo,valor)=>{
+  const preencherRotulo=async(rotulo,valor)=>{
     await page.$$eval('label',(labels,{rotulo,valor})=>{
       const label=labels.find(l=>l.textContent.trim()===rotulo);
       const el=document.getElementById(label.htmlFor);
@@ -177,23 +178,125 @@ try {
       el.dispatchEvent(new Event('input',{bubbles:true}));
     },{rotulo,valor});
   };
+  // Sistema: perdas recalculam a geração dos módulos escolhidos no orçamento.
+  const itensDimensionamento = [
+    {id:'kit-qa',kitId:'kit-teste',descricao:'Kit solar',qtd:2,valorUnit:6000,total:12000,componentes:[
+      {id:'modulos-kit',produtoId:'painel-qa',tipoProduto:'modulo',descricao:'Painéis do kit',qtd:10,qtdUnitaria:5,valorUnit:0,total:0},
+    ]},
+    {id:'avulso-qa',produtoId:'painel-qa',tipoProduto:'modulo',descricao:'Painéis avulsos',qtd:2,valorUnit:500,total:1000},
+  ];
+  await render('formulario',{kitItens:itensDimensionamento,perdasPct:23,formaPagamento:'avista',valorTotalAjustado:null});
+  await abrirEtapa(2);
+  const resumoSistema=()=>page.$$eval('#proposta-etapa-2 dl dd',valores=>valores.slice(0,6).map(el=>el.textContent.trim()));
+  for (const [perdas,geracao,recomendados] of [[23,'1.038',12],[30,'943',13],[40,'809',15]]) {
+    await preencherRotulo('Perdas (%)',perdas);
+    const [potencia,modulos,recomendacao,,geracaoMedia]=await resumoSistema();
+    assert.equal(potencia,'8,52 kWp');
+    assert.equal(modulos,'12 un');
+    assert.equal(geracaoMedia,`${geracao} kWh`);
+    assert.equal(recomendacao,`${recomendados} un`);
+    assert.equal(await campo('Quantidade de Painéis avulsos'),2);
+  }
+  await abrirEtapa(3);
+  assert.match(await texto(),/Painéis: 12\/15 recomendados\./);
+  await clicar('Salvar alterações');
+  await page.waitForFunction(()=>window.salva?.modulosQtd===12);
+  const dimensionamentoSalvo=await page.evaluate(()=>window.salva);
+  assert.equal(dimensionamentoSalvo.valorTotal,13000);
+  assert.equal(dimensionamentoSalvo.kitItens[0].componentes[0].qtd,10);
+  await render('publico',dimensionamentoSalvo);
+  await page.waitForSelector('.folha-pdf');
+  assert.match(await texto(),/809 kWh\/mês/);
+  assert.match(await texto(),/Módulos 12 un/i);
+  await render('formulario',dimensionamentoSalvo);
+  await abrirEtapa(3);
+  await preencher('Quantidade de Kit solar',1);
+  assert.equal((await resumoSistema())[1],'7 un');
+  await page.$eval('[aria-label="Remover Kit solar"]',el=>el.click());
+  assert.equal((await resumoSistema())[1],'2 un');
+  await page.$eval('[aria-label="Remover Painéis avulsos"]',el=>el.click());
+  assert.match((await resumoSistema())[1],/Estimativa pela demanda/);
+  await abrirEtapa(2);
+  await preencherRotulo('Módulos previstos',12);
+  assert.equal((await resumoSistema())[1],'12 un');
+  assert.equal((await resumoSistema())[4],'809 kWh');
+  await preencherRotulo('Perdas (%)',30);
+  assert.equal((await resumoSistema())[1],'12 un');
+  assert.equal((await resumoSistema())[4],'943 kWh');
+  await preencherRotulo('Perdas (%)',40);
+  await clicar('Salvar alterações');
+  await page.waitForFunction(()=>window.salva?.calculoSolar?.entradas.quantidadePrevista===12);
+  const previsaoSalva=await page.evaluate(()=>window.salva);
+  await render('formulario',previsaoSalva);
+  await abrirEtapa(2);
+  assert.equal((await resumoSistema())[1],'12 un');
+  assert.equal((await resumoSistema())[2],'15 un');
+  await abrirEtapa(3);
+  await clicar('Adicionar item');
+  await page.select('select[id$="-campo-26"]','modulo-catalogo');
+  assert.equal(await page.$eval('input[id$="-campo-27"]',el=>el.value),'12');
+  await clicar('Adicionar Produto');
+  await page.waitForFunction(()=>document.body.innerText.includes('Painéis: 12/15 recomendados.'));
+  await abrirEtapa(2);
+  assert.equal((await resumoSistema())[1],'12 un');
+  assert.equal((await resumoSistema())[4],'809 kWh');
+
+  // Formatar a exibição sem reduzir a precisão dos dados enviados ao cálculo.
+  await render('formulario',{hsp:5.200000000000001,consumoKwh:1000.12345,tarifaKwh:1.234567,perdasPct:23.45678});
+  await abrirEtapa(2);
+  const hspMedio = 'input[id$="-campo-11"]';
+  assert.equal(await page.$eval(hspMedio,el=>el.value),'5.2');
+  assert.equal(await page.$eval('input[id$="-campo-9"]',el=>el.value),'1000.12');
+  assert.equal(await page.$eval('input[id$="-campo-10"]',el=>el.value),'1.2346');
+  assert.equal(await page.$eval('input[id$="-campo-12"]',el=>el.value),'23.46');
+  await page.focus(hspMedio);
+  await preencherRotulo('HSP média (h/dia)',5.20667);
+  assert.equal(await page.$eval(hspMedio,el=>el.value),'5.20667');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.$eval(hspMedio,el=>el.value),'5.21');
+  await clicar('Salvar alterações');
+  await page.waitForFunction(()=>window.salva?.calculoSolar?.entradas.hspMensal[0]===5.20667);
+  assert.equal(await page.evaluate(()=>window.salva.calculoSolar.entradas.perdasPct),23.45678);
+
+  // Modo de cálculo no cabeçalho, opção inicial e alternância por teclado.
   await render('nova');
-  assert.equal(await page.$$eval('label',ls=>ls.some(l=>l.textContent.trim()==='Percentual de cobrança do Fio B (%)')),true,'nova proposta já oferece os campos do Fio B');
+  await abrirEtapa(2);
+  const modoCalculo = '#proposta-etapa-2 > header [role="switch"]';
+  assert.match(await texto(),/Calculado por: Equipamentos instalados Demanda de consumo/);
+  assert.equal(await page.$eval(modoCalculo,el=>{
+    const header=el.closest('header');
+    return Math.abs(el.getBoundingClientRect().right-header.getBoundingClientRect().right)<2;
+  }),true,'modo alinhado à direita no cabeçalho');
+  assert.equal(await page.$eval(modoCalculo,el=>el.getAttribute('aria-checked')),'true');
+  await page.focus(modoCalculo);
+  await page.keyboard.press('Space');
+  await page.waitForFunction(sel=>document.querySelector(sel).getAttribute('aria-checked')==='false',{},modoCalculo);
+  assert.equal(await page.$('input[id$="-modulos-previstos"]'),null);
+  await page.click(modoCalculo);
+  await page.waitForSelector('input[id$="-modulos-previstos"]',{visible:true});
+  assert.equal(await page.$eval(modoCalculo,el=>el.getAttribute('aria-checked')),'true');
+
+  // Fio B: entrada manual, recálculo imediato, persistência e memória da conta no PDF.
+  await clicar('Conta e Fio B');
+  assert.equal(await page.$$eval('label',ls=>ls.some(l=>l.textContent.trim()==='Cobrança do Fio B (%)')),true,'nova proposta já oferece os campos do Fio B');
   await page.evaluate(()=>window.renderFioB());
+  await abrirEtapa(2);
+  assert.equal(await page.$eval(modoCalculo,el=>el.getAttribute('aria-checked')),'false','modo gravado é restaurado');
+  await clicar('Conta e Fio B');
   await page.waitForFunction(()=>document.body.innerText.replace(/\s+/g,' ').includes('R$ 63,18'));
-  await inputFio('Percentual de cobrança do Fio B (%)',100);
+  await preencherRotulo('Cobrança do Fio B (%)',100);
   await page.waitForFunction(()=>document.body.innerText.replace(/\s+/g,' ').includes('R$ 105,30'));
-  await inputFio('Consumo simultâneo (%)',100);
+  await preencherRotulo('Consumo simultâneo (%)',100);
   await page.waitForFunction(()=>document.body.innerText.includes('Consumo simultâneo: 500 kWh/mês'));
-  await inputFio('Consumo simultâneo (%)',40);
-  await inputFio('Percentual de cobrança do Fio B (%)',60);
+  await preencherRotulo('Consumo simultâneo (%)',40);
+  await preencherRotulo('Cobrança do Fio B (%)',60);
   await clicar('Salvar alterações');await page.waitForFunction(()=>window.salva?.calculoSolar?.cobrancaFioB);
   const salvaFio=await page.evaluate(()=>window.salva.calculoSolar);
   assert.deepEqual(salvaFio.entradas.fioB,{componenteTarifaPct:30,cobrancaPct:60,consumoSimultaneoPct:40});
   assert(Math.abs(salvaFio.contaComSolar-167.18)<1e-8);
   for(const largura of [1280,390,320]) {
     await page.setViewport({width:largura,height:900,deviceScaleFactor:1});
-    if(largura<768) await page.$eval('#proposta-etapas button:nth-child(2)',e=>e.click());
+    await abrirEtapa(2);
     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(r)));
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true,`Fio B cabe em ${largura}px`);
     if(largura===390) await (await page.$('#proposta-etapa-2')).screenshot({path:join(destino,'fio-b-formulario-mobile.png')});

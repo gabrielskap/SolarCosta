@@ -19,7 +19,7 @@ export function CabecalhoSecaoProposta({ id, titulo, descricao, icone: Icone, ac
           {descricao && <p className="text-xs leading-relaxed text-slate-600">{descricao}</p>}
         </div>
       </div>
-      {acao && <div className="flex shrink-0 flex-wrap items-center gap-2">{acao}</div>}
+      {acao && <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2 has-[.proposta-modo]:ml-auto">{acao}</div>}
     </header>
   );
 }

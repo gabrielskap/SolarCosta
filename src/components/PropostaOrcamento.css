@@ -213,15 +213,6 @@
 @container (min-width: 15rem) {
   .proposta-orcamento .proposta-abas-sistema { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
-@container (max-width: 18rem) {
-  .proposta-orcamento .proposta-modo {
-    display: grid;
-    width: 100%;
-    grid-template-columns: max-content 1fr;
-    justify-items: start;
-  }
-  .proposta-orcamento .proposta-modo select { grid-column: 1 / -1; }
-}
 @container (min-width: 42rem) {
   .proposta-orcamento .proposta-abas-sistema { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }

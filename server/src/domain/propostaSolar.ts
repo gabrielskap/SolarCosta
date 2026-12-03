@@ -1,5 +1,7 @@
 import { calcularCobrancaFioB, type CobrancaFioB, type PremissasFioB } from './fioB.js';
 
+export const MAX_MODULOS_PROPOSTA = 2_147_483_647;
+
 /** Motor versionado da proposta. Sem parâmetros comerciais implícitos. */
 export interface UnidadeSolar { nome: string; meses: number[]; adicionalKwh: number; disponibilidadeKwh: number }
 export interface EntradaSolar {
@@ -12,6 +14,7 @@ export interface EntradaSolar {
    */
   areaManualM2?: number;
   inversorKw: number; oversizingPct: number; quantidadeInstalada: number | null;
+  quantidadePrevista?: number;
   tarifa: number; taxaSem: number; disponibilidadeReais: number; taxaCom: number;
   /** Ausente preserva a premissa anterior de propostas já gravadas. */
   fioB?: PremissasFioB;
@@ -35,8 +38,10 @@ export function quantidadeInstaladaDaProposta(
   modo: EntradaSolar['modo'],
   modulosLevantamento: number | undefined,
   modulosEquipamentos: number,
+  modulosPrevistos?: number,
 ): number | null {
-  return modulosLevantamento ?? (modo === 'tecnico' && modulosEquipamentos > 0 ? modulosEquipamentos : null);
+  if (modo === 'excel') return modulosLevantamento ?? null;
+  return modulosLevantamento || modulosEquipamentos || modulosPrevistos || null;
 }
 
 const soma = (v: number[]) => v.reduce((a,b)=>a+b,0);

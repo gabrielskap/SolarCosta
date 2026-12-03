@@ -2,6 +2,7 @@
 // Usa tabelas temporárias e savepoints: testa as V033/V034 e reverte tudo ao terminar.
 // TEST_PROPOSTA_ISOLADA=0 permite testar um banco de homologação já migrado.
 import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
 import {pool} from '../server/src/db';
 import {emitirTokenAcesso} from '../server/src/auth/tokens';
 import {criarApp} from '../server/src/app';
@@ -60,6 +61,76 @@ try {
   const publico=await fetch(`${base}/api/publico/documento/${encodeURIComponent(token)}`).then(r=>r.json());
   assert.deepEqual(paraProposta(publico.documento).garantiasEquipamentos,garantias);
   assert.deepEqual(paraProposta(publico.documento).calculoSolar,reaberta.calculoSolar,'PDF público usa o mesmo snapshot do CRM.');
+
+  // As perdas alteram a produção e a recomendação, sem redimensionar o orçamento.
+  await query(`INSERT INTO "SolarCosta_TiposProduto" (codigo,label) VALUES ('modulo','Módulo'), ('inversor','Inversor')
+    ON CONFLICT (codigo) DO NOTHING`);
+  const produtos = await query(`INSERT INTO "SolarCosta_Produtos" (codigo,nome,tipo_codigo,ativo)
+    VALUES ($1,'Painel QA','modulo',false), ($2,'Inversor QA','inversor',true) RETURNING id,tipo_codigo`,
+    [randomUUID(), randomUUID()]);
+  const moduloId = produtos.rows.find(p => p.tipo_codigo === 'modulo').id;
+  const inversorId = produtos.rows.find(p => p.tipo_codigo === 'inversor').id;
+  const kitId = (await query(`INSERT INTO "SolarCosta_Kits" (codigo,nome,preco)
+    VALUES ($1,'Kit QA',6000) RETURNING id`, [randomUUID()])).rows[0].id;
+  const kit = {kit_id: kitId, descricao:'Kit QA', qtd:2, valor_unit:6000, componentes:[
+    {produto_id:moduloId, descricao:'Painéis do kit', qtd:10},
+    {produto_id:inversorId, descricao:'Inversores do kit', qtd:2},
+  ]};
+  const avulso = {produto_id:moduloId, descricao:'Painéis avulsos', qtd:2, valor_unit:500};
+  const orcamento = {...completo, valor_total_ajustado:undefined, itens:[kit,avulso],
+    calculo_solar:{entradas:{...e,quantidadeInstalada:99}}};
+  let propostaModulosId = '';
+  for (const [perdas, geracao, recomendados] of [[23,1038,12],[30,943,13],[40,809,15]]) {
+    const resultado = await api(propostaModulosId ? 'PUT' : 'POST',
+      propostaModulosId ? `/api/propostas/${propostaModulosId}` : '/api/propostas', {...orcamento, perdas_pct:perdas});
+    assert.equal(resultado.status, propostaModulosId ? 200 : 201, JSON.stringify(resultado.data));
+    const proposta = paraProposta(resultado.data.proposta);
+    propostaModulosId = proposta.id;
+    assert.equal(proposta.calculoSolar!.entradas.quantidadeInstalada,12);
+    assert.equal(proposta.modulosQtd,12);
+    assert.equal(proposta.potenciaKwp,8.52);
+    assert.equal(Math.round(proposta.geracaoMediaKwh),geracao);
+    assert.equal(Math.ceil(proposta.calculoSolar!.quantidadeCalculada),recomendados);
+    assert.deepEqual(proposta.kitItens.map(item => item.qtd),[2,2]);
+    assert.equal(proposta.kitItens[0].componentes?.[0].tipoProduto,'modulo');
+    assert.equal(proposta.valorTotal,13000);
+  }
+  const rotaModulos = `/api/propostas/${propostaModulosId}`;
+  const modulosReaberta = paraProposta((await api('GET',rotaModulos)).data.proposta);
+  assert.equal(modulosReaberta.modulosQtd,12);
+  assert.equal(Math.round(modulosReaberta.geracaoMediaKwh),809);
+  assert.equal((await api('PATCH',rotaModulos+'/status',{status:'enviada'})).status,200);
+  const tokenModulos = await obterOuCriarLink(c,'proposta',propostaModulosId,u.id);
+  const modulosPublico = await fetch(`${base}/api/publico/documento/${encodeURIComponent(tokenModulos)}`).then(r=>r.json());
+  assert.deepEqual(paraProposta(modulosPublico.documento).calculoSolar,modulosReaberta.calculoSolar);
+
+  const checarQuantidade = async (itens: unknown[], quantidade: number, extra = {}) => {
+    const resultado = await api('PUT',rotaModulos,{...orcamento,perdas_pct:40,itens,...extra});
+    assert.equal(resultado.status,200,JSON.stringify(resultado.data));
+    assert.equal(Number(resultado.data.proposta.modulos_qtd),quantidade);
+  };
+  await checarQuantidade([kit],10);
+  await checarQuantidade([{...avulso,qtd:7}],7);
+  await checarQuantidade([],15);
+  const comPrevisao = {calculo_solar:{entradas:{...e,quantidadePrevista:11}}};
+  await checarQuantidade([],11,comPrevisao);
+  const previsaoReaberta = paraProposta((await api('GET',rotaModulos)).data.proposta);
+  assert.equal(previsaoReaberta.calculoSolar!.entradas.quantidadePrevista,11);
+  assert.equal(previsaoReaberta.modulosQtd,11);
+  await checarQuantidade([kit,avulso],12,comPrevisao);
+  await checarQuantidade([kit,avulso],16,{
+    calculo_solar:{entradas:{...e,modo:'excel',geracaoAnualExcel:12000,quantidadePrevista:11}},
+  });
+  const retangulo = (x: number, y: number, largura: number, altura: number) =>
+    [{x,y},{x:x+largura,y},{x:x+largura,y:y+altura},{x,y:y+altura}];
+  const aguaId = randomUUID();
+  await checarQuantidade([kit,avulso],1,{...comPrevisao,levantamento_telhado:{
+    versao:1,origem:'manual',larguraM:10,alturaM:10,norte:0,tipologia:'Plana',escalaConfirmada:true,
+    aguas:[{id:aguaId,nome:'Água QA',pontos:retangulo(0,0,10,10),inclinacao:0,azimute:0}],
+    obstaculos:[],modulo:{modelo:'Painel QA',larguraM:2,alturaM:1.1,potenciaWp:710},
+    espacamentoM:0,recuoM:0,placas:[{id:randomUUID(),aguaId,pontos:retangulo(1,1,2,1.1)}],
+  }});
+
   // Condições financeiras são recalculadas, persistidas e iguais no CRM e PDF público.
   await query('UPDATE "SolarCosta_Propostas" SET status=\'rascunho\' WHERE id=$1',[id]);
   const financiada={...completo,forma_pagamento:'financiamento',valor_total_ajustado:15990,

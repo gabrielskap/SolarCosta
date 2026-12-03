@@ -21,7 +21,7 @@ import { Api, param, paramNum, type ConfigApp } from '../services/api';
 import { slugDoTipoProduto } from '../services/mappers';
 import { listarPlacas, type PlacaSolar } from '../services/placas';
 import { calcularFinanciamento, moeda, type AjustesFinanciamento, type CampoFinanciamento } from '../../server/src/domain/financiamento';
-import { calcularProposta, entradaSolarZerada, type EntradaSolar } from '../../server/src/domain/propostaSolar';
+import { calcularProposta, entradaSolarZerada, MAX_MODULOS_PROPOSTA, quantidadeInstaladaDaProposta, type EntradaSolar } from '../../server/src/domain/propostaSolar';
 import { PropostaPremissas } from './PropostaPremissas';
 import { DicaProposta } from './DicaProposta';
 import { FioBPropostaCampos } from './FioBPropostaCampos';
@@ -108,6 +108,24 @@ function telhadoDaProposta(p?: Proposta): DadosTelhadoProposta | null {
  */
 function itensInstalados(itens: PropostaItem[]): PropostaItem[] {
   return itens.flatMap(item => (item.componentes?.length ? itensInstalados(item.componentes) : [item]));
+}
+
+function CampoDecimalSistema({ value, casas = 2, onChange, ...props }: Omit<
+  React.ComponentProps<'input'>, 'type' | 'value' | 'onBlur'
+> & { value?: number; casas?: number }) {
+  const [digitado, setDigitado] = useState<string | null>(null);
+  return (
+    <input
+      {...props}
+      type="number"
+      value={digitado ?? (value === undefined ? '' : Number(value.toFixed(casas)))}
+      onChange={event => {
+        setDigitado(event.target.value);
+        onChange?.(event);
+      }}
+      onBlur={() => setDigitado(null)}
+    />
+  );
 }
 
 export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
@@ -482,7 +500,7 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
   const [abaCatalogo, setAbaCatalogo] = useState<'kit' | 'produto'>('kit');
   const [selectedCatalogKitId, setSelectedCatalogKitId] = useState('');
   const [selectedCatalogProdutoId, setSelectedCatalogProdutoId] = useState('');
-  const [qtdAvulso, setQtdAvulso] = useState(0);
+  const [qtdAvulsoDigitada, setQtdAvulso] = useState<number>();
   const [valorAvulso, setValorAvulso] = useState(0);
 
   // Soma dos itens. Só o topo da lista entra: componente de kit tem valor 0,
@@ -529,6 +547,30 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
     return () => { ativo = false; };
   }, []);
   const produtoDoItem = (item: PropostaItem) => produtos.find(p => p.id === item.produtoId);
+  const tipoDoItem = (item: PropostaItem) => {
+    const produto = produtoDoItem(item);
+    return produto ? slugDoTipoProduto(produto.tipo) : item.tipoProduto;
+  };
+  const contarPaineis = (itens: PropostaItem[]) => itensInstalados(itens).reduce(
+    (total, item) => total + (tipoDoItem(item) === 'modulo' ? item.qtd : 0),
+    0,
+  );
+  const modulosEquipamentos = contarPaineis(kitItens);
+  const porEquipamentos = entradaSolar.modo === 'tecnico';
+  const usaQuantidadePrevista = porEquipamentos && !levantamentoTelhado?.placas.length && modulosEquipamentos === 0;
+  const quantidadePrevistaInformada = entradaSolar.quantidadePrevista;
+  const quantidadePrevistaValida = quantidadePrevistaInformada !== undefined &&
+    Number.isInteger(quantidadePrevistaInformada) && quantidadePrevistaInformada > 0 &&
+    quantidadePrevistaInformada <= MAX_MODULOS_PROPOSTA;
+  const quantidadePrevista = quantidadePrevistaValida ? quantidadePrevistaInformada : undefined;
+  const quantidadePrevistaInvalida = usaQuantidadePrevista && quantidadePrevistaInformada !== undefined && !quantidadePrevistaValida;
+  const quantidadeInstalada = quantidadeInstaladaDaProposta(
+    entradaSolar.modo, levantamentoTelhado?.placas.length, modulosEquipamentos, quantidadePrevista,
+  );
+  const produtoAvulso = produtos.find(produto => produto.id === selectedCatalogProdutoId);
+  const qtdAvulso = qtdAvulsoDigitada ?? (
+    usaQuantidadePrevista && slugDoTipoProduto(produtoAvulso?.tipo) === 'modulo' ? quantidadePrevista ?? 0 : 0
+  );
 
   // Micro inversor entra várias vezes no mesmo kit: o que limita o sistema é a
   // soma das unidades instaladas, e não a potência de uma delas.
@@ -541,7 +583,7 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
   // Largura e altura não ficam no produto, e sim na placa cadastrada — é por
   // ela que a área estimada deixa de imprimir 0 m² sem ninguém digitar nada.
   const placaDoKit = itensDoKit.reduce<PlacaSolar | undefined>((achada, item) => (
-    achada ?? (slugDoTipoProduto(produtoDoItem(item)?.tipo) === 'modulo'
+    achada ?? (tipoDoItem(item) === 'modulo'
       ? placas.find(p => p.ativo && p.produtoId === item.produtoId)
       : undefined)
   ), undefined);
@@ -560,7 +602,8 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
     parcelas: formaPagamento === 'financiamento' && financiamento.completo ? Number(parcelasFinanciamento) : 0,
     considerarParcelasPayback: formaPagamento === 'financiamento' && entradaSolar.considerarParcelasPayback === true,
     entradaFinanciamento: entradaValor,
-    quantidadeInstalada: levantamentoTelhado ? levantamentoTelhado.placas.length : null
+    quantidadeInstalada,
+    quantidadePrevista,
   });
   if (financiamentoPendente) {
     calculoSolar.erros.push(...Object.values(financiamento.erros));
@@ -568,6 +611,7 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
   }
   const preservarLegado = legado && !revisaoConfirmada;
   const potenciaKwpCalculada = preservarLegado ? propostaExistente.potenciaKwp : calculoSolar.potenciaKwp;
+  const potenciaKwpExibida = potenciaKwpCalculada.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
   const modulosQtdCalculada = preservarLegado ? propostaExistente.modulosQtd : calculoSolar.modulosQtd;
   const geracaoMediaKwh = preservarLegado ? propostaExistente.geracaoMediaKwh : calculoSolar.geracaoMediaKwh;
   const areaEstimadaM2 = preservarLegado ? propostaExistente.areaEstimadaM2 : calculoSolar.areaEstimadaM2;
@@ -579,54 +623,13 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
   const economia25Anos = preservarLegado ? propostaExistente.economia25Anos : calculoSolar.economia25Anos;
   const paybackAnos = preservarLegado ? propostaExistente.paybackAnos : calculoSolar.paybackAnos;
 
-  /*
-   * Acompanha o dimensionamento: mudou a quantidade de placas, muda a
-   * quantidade das linhas de módulo.
-   *
-   * O critério é o TIPO do produto, e não a posição na lista. Antes era
-   * "índice 0", o que já estava errado (o próprio comentário admitia que a
-   * primeira linha "nem sempre é o módulo") e piorou com os kits: a linha de
-   * topo passou a poder ser um kit inteiro, e reescrever a quantidade dele com
-   * a contagem de placas multiplicaria o preço fechado por 12.
-   *
-   * Componente de kit é deliberadamente intocado: a composição do kit é fixa,
-   * foi ela que o preço fechado comprou.
-   *
-   * O primeiro disparo é sempre na montagem, e num rascunho retomado ele
-   * reescreveria quantidades que o consultor já tinha ajustado à mão. Como na
-   * proposta nova o kit começa vazio, pular a montagem não muda nada por lá.
-   */
-  const montagemDoKit = useRef(editando);
-
-  const ehLinhaDeModulo = (item: PropostaItem) =>
-    !item.kitId &&
-    !!item.produtoId &&
-    slugDoTipoProduto(produtos.find(p => p.id === item.produtoId)?.tipo) === 'modulo';
-
-  const contarPaineis = (itens: PropostaItem[]): number => itens.reduce((total, item) => total + (
-    item.componentes?.length
-      ? contarPaineis(item.componentes)
-      : item.produtoId && slugDoTipoProduto(produtos.find(p => p.id === item.produtoId)?.tipo) === 'modulo' ? item.qtd : 0
-  ), 0);
-  const modulosRecomendados = preservarLegado ? modulosQtdCalculada : Math.ceil(calculoSolar.quantidadeCalculada);
+  const modulosRecomendados = Math.ceil(calculoSolar.quantidadeCalculada);
   const avisoPaineis = (itens: PropostaItem[]): string | null => {
     const quantidade = contarPaineis(itens);
     if (!itens.length || !(modulosRecomendados > quantidade)) return null;
     return `Painéis: ${quantidade.toLocaleString('pt-BR')}/${modulosRecomendados.toLocaleString('pt-BR')} recomendados.`;
   };
   const avisoPaineisAtual = avisoPaineis(kitItens);
-
-  useEffect(() => {
-    if (montagemDoKit.current) {
-      montagemDoKit.current = false;
-      return;
-    }
-    setKitItens(prev => prev.map(item => (
-      ehLinhaDeModulo(item)
-        ? { ...item, qtd: modulosQtdCalculada, total: modulosQtdCalculada * item.valorUnit }
-        : item
-    )));
-  }, [modulosQtdCalculada]);
 
   const handleUpdateItemQtd = (id: string, newQtd: number) => {
     if (newQtd <= 0) return;
@@ -693,7 +696,7 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
   };
 
   const handleAddCatalogItem = () => {
-    const prod = produtos.find(p => p.id === selectedCatalogProdutoId);
+    const prod = produtoAvulso;
     if (!prod) return;
     if (!(qtdAvulso > 0) || !Number.isFinite(qtdAvulso) || valorAvulso < 0 || !Number.isFinite(valorAvulso)) {
       showToast('Item incompleto', 'error', 'Informe quantidade maior que zero e valor unitário válido.');
@@ -716,7 +719,7 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
     // Zera a seleção: sem isso o próximo item abriria com a quantidade e o
     // valor do anterior já preenchidos, e é fácil salvar sem reparar.
     setSelectedCatalogProdutoId('');
-    setQtdAvulso(0);
+    setQtdAvulso(undefined);
     setValorAvulso(0);
     const aviso = avisoPaineis([...kitItens, newItem]);
     showToast(aviso ? 'Item incluído; quantidade de painéis inferior à recomendada' : 'Item adicionado', aviso ? 'info' : 'success', aviso ?? `${prod.nome} incluído na proposta.`);
@@ -741,6 +744,20 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
     if (cpfInvalido) {
       showToast('Documento inválido', 'error', `Verifique o ${docLabel(cpfCnpj)} informado.`);
       abrirEtapa(1, undefined, idCampos + '-campo-2');
+      return false;
+    }
+    if (quantidadePrevistaInvalida) {
+      if (!silencioso) {
+        showToast('Quantidade prevista inválida', 'error', 'Informe um número inteiro de módulos maior que zero.');
+        abrirEtapa(2, undefined, idCampos + '-modulos-previstos');
+      }
+      return false;
+    }
+    if (!preservarLegado && quantidadeInstalada !== null && !Number.isInteger(quantidadeInstalada)) {
+      if (!silencioso) {
+        showToast('Quantidade de módulos inválida', 'error', 'Ajuste a quantidade de módulos para um número inteiro.');
+        abrirEtapa(3);
+      }
       return false;
     }
     if (rascunho) return true;
@@ -779,11 +796,8 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
       abrirEtapa(3);
       return false;
     }
-    if (!rascunho && levantamentoTelhado?.placas.length) {
-      const contar = (itens: PropostaItem[]): number => itens.reduce((s, item) => s +
-        (item.componentes?.length ? contar(item.componentes) :
-          (item.produtoId && slugDoTipoProduto(produtos.find(p => p.id === item.produtoId)?.tipo) === 'modulo' ? item.qtd : 0)), 0);
-      if (contar(kitItens) !== levantamentoTelhado.placas.length) {
+    if (levantamentoTelhado?.placas.length) {
+      if (modulosEquipamentos !== levantamentoTelhado.placas.length) {
         showToast('Equipamentos diferentes do layout', 'error', `O levantamento tem ${levantamentoTelhado.placas.length} módulos. Ajuste os itens/kit para a mesma quantidade antes de salvar.`);
         abrirEtapa(3);
         return false;
@@ -1177,7 +1191,30 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
 
           {/* Section 2: Dimensionamento do sistema */}
           <div id="proposta-etapa-2" role="region" aria-labelledby="proposta-etapa-2-titulo" tabIndex={-1} hidden={secaoVisivel !== 2} className="proposta-secao proposta-campos proposta-cartao space-y-3">
-            <CabecalhoSecaoProposta id="proposta-etapa-2-titulo" titulo="Dimensionamento do sistema" icone={Sun} />
+            <CabecalhoSecaoProposta id="proposta-etapa-2-titulo" titulo="Dimensionamento do sistema" icone={Sun} acao={
+              <div className="proposta-modo flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
+                <div className="flex items-center gap-0.5">
+                  <span className="text-xs font-semibold text-slate-600">Calculado por:</span>
+                  <DicaProposta assunto="o modo de cálculo" texto="Equipamentos instalados usa a quantidade do levantamento ou do kit. Demanda de consumo estima o sistema pelo consumo." />
+                </div>
+                <button type="button" role="switch"
+                  aria-label="Cálculo por equipamentos instalados"
+                  aria-checked={porEquipamentos}
+                  aria-describedby={porEquipamentos ? undefined : idCampos + '-modo-demanda'}
+                  className="group inline-flex min-w-0 items-center gap-2 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-left leading-tight hover:border-[#004276]"
+                  onClick={() => {
+                    setEntradaSolar(prev => ({ ...prev, modo: prev.modo === 'tecnico' ? 'excel' : 'tecnico' }));
+                    if (legado) setRevisaoConfirmada(false);
+                  }}
+                >
+                  <span className={porEquipamentos ? 'font-bold text-[#004276]' : 'font-medium text-slate-600'}>Equipamentos instalados</span>
+                  <span aria-hidden="true" className="relative h-5 w-9 shrink-0 rounded-full bg-slate-500 group-aria-checked:bg-[#004276]">
+                    <span className="absolute left-0.5 top-0.5 size-4 translate-x-4 rounded-full bg-white transition-transform motion-reduce:transition-none group-aria-checked:translate-x-0" />
+                  </span>
+                  <span id={idCampos + '-modo-demanda'} className={porEquipamentos ? 'font-medium text-slate-600' : 'font-bold text-[#004276]'}>Demanda de consumo</span>
+                </button>
+              </div>
+            } />
 
             {/* Inputs Principais de Dimensionamento */}
             <div className="grid grid-cols-1 gap-x-3 gap-y-2 @min-[16rem]:grid-cols-2 @min-[33rem]:grid-cols-3">
@@ -1186,8 +1223,7 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
                   <label htmlFor={`${idCampos}-campo-9`}>Consumo médio (kWh/mês)</label>
                   <DicaProposta assunto="o consumo médio" texto="Editar este valor substitui o histórico por uma única unidade consumidora com o mesmo consumo nos 12 meses. Use Consumo mensal para editar por mês ou unidade." />
                 </div>
-                <input id={`${idCampos}-campo-9`}
-                  type="number"
+                <CampoDecimalSistema id={`${idCampos}-campo-9`}
                   value={consumoKwh}
                   onChange={(e) => {
                     const v = Number(e.target.value);
@@ -1206,8 +1242,8 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
                   <label htmlFor={`${idCampos}-campo-10`}>Tarifa (R$/kWh)</label>
                   <DicaProposta assunto="a tarifa" texto="Informe o valor do kWh da conta. Os valores fixos da fatura ficam em Conta e Fio B." />
                 </div>
-                <input id={`${idCampos}-campo-10`}
-                  type="number"
+                <CampoDecimalSistema id={`${idCampos}-campo-10`}
+                  casas={4}
                   step="0.01"
                   value={tarifaKwh}
                   onChange={(e) => setTarifaKwh(Number(e.target.value))}
@@ -1220,8 +1256,7 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
                   <label htmlFor={`${idCampos}-campo-11`}>HSP média (h/dia)</label>
                   <DicaProposta assunto="o HSP médio" texto="Horas de Sol Pleno médias na região. Editar este valor aplica o mesmo HSP aos 12 meses." />
                 </div>
-                <input id={`${idCampos}-campo-11`}
-                  type="number"
+                <CampoDecimalSistema id={`${idCampos}-campo-11`}
                   step="0.1"
                   value={hsp}
                   onChange={(e) => {
@@ -1238,8 +1273,7 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
                   <label htmlFor={`${idCampos}-campo-12`}>Perdas (%)</label>
                   <DicaProposta assunto="as perdas" texto="Redução estimada da geração por fatores como temperatura, sujeira e eficiência dos equipamentos." />
                 </div>
-                <input id={`${idCampos}-campo-12`}
-                  type="number"
+                <CampoDecimalSistema id={`${idCampos}-campo-12`}
                   step="0.5"
                   value={perdasPct}
                   onChange={(e) => setPerdasPct(Number(e.target.value))}
@@ -1261,6 +1295,30 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
                 />
               </div>
 
+              {usaQuantidadePrevista && (
+                <div>
+                  <div className="proposta-rotulo-dica">
+                    <label htmlFor={idCampos + '-modulos-previstos'}>Módulos previstos</label>
+                    <DicaProposta assunto="os módulos previstos" texto="Informe quantos módulos pretende usar. Em branco, o sistema estima a quantidade pelo consumo." />
+                  </div>
+                  <input id={idCampos + '-modulos-previstos'} type="number" min="1" max={MAX_MODULOS_PROPOSTA} step="1"
+                    value={quantidadePrevistaInformada ?? ''} placeholder="Automático"
+                    aria-invalid={quantidadePrevistaInvalida}
+                    aria-describedby={quantidadePrevistaInvalida ? idCampos + '-modulos-previstos-erro' : undefined}
+                    onChange={e => {
+                      const valor = e.target.value === '' ? undefined : Number(e.target.value);
+                      setEntradaSolar(prev => ({ ...prev, quantidadePrevista: valor }));
+                    }}
+                    className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-900 focus:outline-none focus:border-[#004276] transition"
+                  />
+                  {quantidadePrevistaInvalida && (
+                    <p id={idCampos + '-modulos-previstos-erro'} className="mt-1 text-xs text-rose-700">
+                      Informe um número inteiro de módulos maior que zero.
+                    </p>
+                  )}
+                </div>
+              )}
+
               {/*
                 Área de telhado informada à mão. Em branco, a área continua
                 saindo de módulos × dimensões do módulo — que é o que ela sempre
@@ -1272,11 +1330,10 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
                   <label htmlFor={`${idCampos}-campo-14`}>Área estimada (m²)</label>
                   <DicaProposta assunto="a área estimada" texto="Deixe em branco para calcular pela quantidade e pelas dimensões dos módulos." />
                 </div>
-                <input id={`${idCampos}-campo-14`}
-                  type="number"
+                <CampoDecimalSistema id={`${idCampos}-campo-14`}
                   min="0"
                   step="0.01"
-                  value={entradaSolar.areaManualM2 || ''}
+                  value={entradaSolar.areaManualM2 || undefined}
                   placeholder="Automático"
                   onChange={(e) => {
                     const v = Number(e.target.value);
@@ -1287,7 +1344,7 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
               </div>
             </div>
 
-            <dl className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg bg-slate-50 px-3 py-2.5 @min-[26rem]:grid-cols-3 @min-[39rem]:grid-cols-5">
+            <dl className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg bg-slate-50 px-3 py-2.5 @min-[26rem]:grid-cols-3 @min-[47rem]:grid-cols-6">
               <div>
                 <dt className="flex items-center gap-0.5 text-xs font-semibold text-slate-600">
                   Potência
@@ -1297,11 +1354,23 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
                       : 'O inversor ainda não foi informado. Adicione-o no kit ou informe sua potência em Parâmetros.'
                   } />
                 </dt>
-                <dd className="font-bold tabular-nums text-[#004276]">{potenciaKwpCalculada} kWp</dd>
+                <dd className="font-bold tabular-nums text-[#004276]">{potenciaKwpExibida} kWp</dd>
               </div>
               <div>
                 <dt className="flex min-h-6 items-center text-xs font-semibold text-slate-600">Módulos</dt>
-                <dd className="font-bold tabular-nums text-slate-900">{modulosQtdCalculada} un</dd>
+                <dd className="font-bold tabular-nums text-slate-900">
+                  {modulosQtdCalculada} un
+                  {!preservarLegado && porEquipamentos && quantidadeInstalada === null && (
+                    <span className="block text-xs font-medium text-slate-600">Estimativa pela demanda</span>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt className="flex items-center gap-0.5 text-xs font-semibold text-slate-600">
+                  Módulos recomendados
+                  <DicaProposta assunto="os módulos recomendados" texto="Quantidade estimada para cobrir o consumo compensável com as perdas informadas." />
+                </dt>
+                <dd className="font-bold tabular-nums text-slate-900">{modulosRecomendados > 0 ? `${modulosRecomendados} un` : '—'}</dd>
               </div>
               <div>
                 <dt className="flex min-h-6 items-center text-xs font-semibold text-slate-600">Área estimada</dt>
@@ -1338,8 +1407,7 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
                         <label htmlFor={`${idCampos}-campo-15`} className="block text-xs font-semibold text-slate-500 mb-1">
                           Iluminação pública hoje
                         </label>
-                        <input id={`${idCampos}-campo-15`}
-                          type="number"
+                        <CampoDecimalSistema id={`${idCampos}-campo-15`}
                           step="0.01"
                           value={iluminacaoPublicaSemSfcr}
                           onChange={(e) => setIluminacaoPublicaSemSfcr(Number(e.target.value))}
@@ -1351,8 +1419,7 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
                         <label htmlFor={`${idCampos}-campo-16`} className="block text-xs font-semibold text-slate-500 mb-1">
                           Custo de disponibilidade
                         </label>
-                        <input id={`${idCampos}-campo-16`}
-                          type="number"
+                        <CampoDecimalSistema id={`${idCampos}-campo-16`}
                           step="0.01"
                           value={custoDisponibilidade}
                           onChange={(e) => setCustoDisponibilidade(Number(e.target.value))}
@@ -1364,8 +1431,7 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
                         <label htmlFor={`${idCampos}-campo-17`} className="block text-xs font-semibold text-slate-500 mb-1">
                           Iluminação pública com sistema
                         </label>
-                        <input id={`${idCampos}-campo-17`}
-                          type="number"
+                        <CampoDecimalSistema id={`${idCampos}-campo-17`}
                           step="0.01"
                           value={iluminacaoPublicaComSfcr}
                           onChange={(e) => setIluminacaoPublicaComSfcr(Number(e.target.value))}
@@ -1937,7 +2003,7 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
             <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs border-t border-white/20 pt-3">
               <div className="min-w-0">
                 <span className="text-blue-200 text-xs block">Potência</span>
-                <span className="font-extrabold text-white text-sm">{potenciaKwpCalculada} kWp</span>
+                <span className="font-extrabold text-white text-sm">{potenciaKwpExibida} kWp</span>
               </div>
               <div className="min-w-0">
                 <span className="text-blue-200 text-xs block">Geração média</span>

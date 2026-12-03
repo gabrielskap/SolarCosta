@@ -88,15 +88,6 @@ export function PropostaPremissas({
           Premissas do cálculo
           <DicaProposta assunto="a projeção" texto={'A projeção considera 25 anos, de ' + entrada.anoInicial + ' a ' + (entrada.anoInicial + 24) + '.'} />
         </h3>
-        <div className="proposta-rotulo-dica proposta-modo !mb-0">
-          <label htmlFor={idPremissas + '-modo'}>Modo</label>
-          <DicaProposta assunto="o modo de cálculo" texto="Por demanda estima o sistema pelo consumo. Por equipamentos instalados usa os módulos registrados no kit." />
-          <select id={idPremissas + '-modo'} aria-label="Modo de cálculo" className="w-full"
-            value={entrada.modo} onChange={ev => onChange({ ...entrada, modo: ev.target.value as EntradaSolar['modo'] })}>
-            <option value="tecnico">Equipamentos instalados</option>
-            <option value="excel">Demanda de consumo</option>
-          </select>
-        </div>
       </div>
 
       {/* Alerta de legado */}
