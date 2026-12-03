@@ -25,21 +25,20 @@ export const SiteFooter: React.FC = () => {
 
   return (
     <footer className="bg-marca-profundo text-blue-100">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 grid gap-10 md:grid-cols-2 lg:grid-cols-4">
-        <div className="space-y-4">
-          <img src={logoFull} alt="Solar Costa Energia Solar" className="h-16 w-auto" />
+      <div className="mx-auto grid max-w-7xl grid-cols-2 gap-x-4 gap-y-6 px-4 py-7 sm:gap-x-8 sm:px-6 lg:grid-cols-4 lg:py-8">
+        <div className="col-span-2 space-y-2.5 md:col-span-1">
+          <img src={logoFull} alt="Solar Costa Energia Solar" className="h-11 w-auto" />
           <p className="text-sm leading-relaxed text-blue-200/90">
             Projeto, instalação e homologação de sistemas fotovoltaicos em Belo Horizonte e região
             metropolitana. Da visita técnica ao monitoramento da geração.
           </p>
-          <div className="w-12 h-1 bg-emerald-500 rounded-full" />
         </div>
 
         <div>
-          <h3 className="text-[11px] font-bold text-blue-300 tracking-wider uppercase mb-3">
+          <h3 className="mb-2 text-[11px] font-bold tracking-wider text-blue-300 uppercase">
             Navegação
           </h3>
-          <ul className="space-y-2 text-sm">
+          <ul className="space-y-1.5 text-sm">
             {navegacao.map((l) => (
               <li key={l.id}>
                 <Link to={l.destino} className="hover:text-solar transition">
@@ -51,10 +50,10 @@ export const SiteFooter: React.FC = () => {
         </div>
 
         <div>
-          <h3 className="text-[11px] font-bold text-blue-300 tracking-wider uppercase mb-3">
+          <h3 className="mb-2 text-[11px] font-bold tracking-wider text-blue-300 uppercase">
             Serviços
           </h3>
-          <ul className="space-y-2 text-sm text-blue-200/90">
+          <ul className="space-y-1.5 text-sm text-blue-200/90">
             {servicos.map((l) => (
               <li key={l.id}>
                 <Link to={l.destino} className="hover:text-solar transition">
@@ -65,11 +64,11 @@ export const SiteFooter: React.FC = () => {
           </ul>
         </div>
 
-        <div>
-          <h3 className="text-[11px] font-bold text-blue-300 tracking-wider uppercase mb-3">
+        <div className="col-span-2 md:col-span-1">
+          <h3 className="mb-2 text-[11px] font-bold tracking-wider text-blue-300 uppercase">
             Contato
           </h3>
-          <ul className="space-y-3 text-sm">
+          <ul className="space-y-2 text-sm">
             <li>
               <a
                 href={mapa}
@@ -110,7 +109,7 @@ export const SiteFooter: React.FC = () => {
             href={linkWhatsApp(empresa, 'Olá! Vim pelo site e gostaria de falar sobre energia solar.')}
             target="_blank"
             rel="noopener noreferrer"
-            className="mt-4 inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm px-4 py-2.5 rounded-xl transition"
+            className="mt-3 inline-flex min-h-10 items-center rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-emerald-500"
           >
             Falar no WhatsApp
           </a>
@@ -119,14 +118,14 @@ export const SiteFooter: React.FC = () => {
 
       {/* Credenciais: é o que dá lastro técnico ao site, então fica visível. */}
       <div className="border-t border-blue-900/60">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-[11px] font-mono text-blue-300/80">
+        <div className="mx-auto flex max-w-7xl flex-col gap-x-5 gap-y-1.5 px-4 py-3 font-mono text-[11px] text-blue-300/80 sm:px-6 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
           <p>
             {empresa?.razao_social || 'Solar Costa Energia Solar LTDA'}
             {empresa?.cnpj ? ` · CNPJ ${empresa.cnpj}` : ''}
           </p>
           {(empresa?.responsavel_tecnico || empresa?.crea) && (
             <p className="flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+              <ShieldCheck className="size-3.5 shrink-0 text-emerald-400" />
               Responsável técnico: {empresa?.responsavel_tecnico}
               {empresa?.crea ? ` · CREA ${empresa.crea}` : ''}
             </p>

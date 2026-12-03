@@ -2,6 +2,7 @@ import React, { useId } from 'react';
 import { FileText, Loader2, RotateCcw, Save, UserRound } from 'lucide-react';
 import type { GarantiasProposta } from '../types';
 import { GarantiasPropostaCampos } from './GarantiasPropostaCampos';
+import { CabecalhoSecaoProposta } from './CabecalhoSecaoProposta';
 
 interface PropostaDocumentoCamposProps {
   garantias: GarantiasProposta;
@@ -30,30 +31,27 @@ const botaoFoco = 'focus-visible:outline-none focus-visible:ring-2 focus-visible
 export function PropostaDocumentoCampos(props: PropostaDocumentoCamposProps) {
   const id = useId();
   return (
-    <section aria-labelledby={`${id}-titulo`} className="@container rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs sm:p-5">
-      <header className="flex items-start gap-3 border-b border-slate-200 pb-4">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#004276] text-white" aria-hidden="true">
-          <FileText className="h-5 w-5" />
-        </span>
-        <div className="min-w-0">
-          <h2 id={`${id}-titulo`} className="text-base font-bold leading-snug text-[#004276]">Garantias, observações e responsável técnico</h2>
-          <p className="mt-1 text-sm leading-relaxed text-slate-600">Revise os dados e os textos que serão apresentados no PDF da proposta.</p>
-        </div>
-      </header>
+    <section aria-labelledby={`${id}-titulo`} className="proposta-secao proposta-cartao">
+      <CabecalhoSecaoProposta
+        id={`${id}-titulo`}
+        titulo="Garantias, observações e responsável técnico"
+        descricao="Revise os dados que serão apresentados no PDF."
+        icone={FileText}
+      />
 
-      <div className="mt-5 grid min-w-0 grid-cols-1 gap-4 @min-[40rem]:grid-cols-2">
-        <div className="min-w-0 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+      <div className="mt-3 grid min-w-0 grid-cols-1 gap-3 @min-[40rem]:grid-cols-2">
+        <div className="min-w-0 rounded-lg border border-slate-200 bg-slate-50/60 p-3">
           <GarantiasPropostaCampos valor={props.garantias} onChange={props.onGarantiasChange} confortavel />
         </div>
 
-        <fieldset className="min-w-0 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+        <fieldset className="min-w-0 rounded-lg border border-slate-200 bg-slate-50/60 p-3">
           <legend className="sr-only">Responsável técnico</legend>
           <div className="flex items-center gap-2 text-[#004276]">
             <UserRound className="h-4 w-4 shrink-0" aria-hidden="true" />
             <h4 className="text-sm font-bold">Responsável técnico</h4>
           </div>
           <p id={`${id}-tecnico-ajuda`} className="mt-1.5 text-xs leading-relaxed text-slate-600">Você pode informar apenas o nome, sem cadastrar um usuário. O registro é opcional.</p>
-          <div className="mt-4 space-y-3">
+          <div className="mt-3 space-y-2.5">
             <div className="space-y-1.5">
               <label htmlFor={`${id}-nome`} className="block text-sm font-semibold text-slate-700">Nome do técnico</label>
               <input id={`${id}-nome`} type="text" autoComplete="off" maxLength={200}
@@ -78,18 +76,18 @@ export function PropostaDocumentoCampos(props: PropostaDocumentoCamposProps) {
           </div>
         </fieldset>
 
-        <div className="min-w-0 space-y-3 rounded-xl border border-slate-200 p-4 @min-[40rem]:col-span-2">
+        <div className="min-w-0 space-y-2 rounded-lg border border-slate-200 p-3 @min-[40rem]:col-span-2">
           <div>
             <label htmlFor={`${id}-observacoes`} className="block text-sm font-bold text-[#004276]">Observações e cláusulas da proposta</label>
             <p id={`${id}-observacoes-ajuda`} className="mt-1 text-xs leading-relaxed text-slate-600">Inclua condições e informações específicas deste projeto.</p>
           </div>
-          <textarea id={`${id}-observacoes`} aria-describedby={`${id}-observacoes-ajuda`} rows={4}
+          <textarea id={`${id}-observacoes`} aria-describedby={`${id}-observacoes-ajuda`} rows={3}
             value={props.observacoes} onChange={e => props.onObservacoesChange(e.target.value)}
             placeholder="Ex.: condições de instalação, validade ou observações sobre o telhado."
             className={`${campo} block resize-y leading-relaxed`} />
         </div>
 
-        <div className="min-w-0 space-y-3 rounded-xl border border-slate-200 p-4 @min-[40rem]:col-span-2">
+        <div className="min-w-0 space-y-2 rounded-lg border border-slate-200 p-3 @min-[40rem]:col-span-2">
           <div>
             <label htmlFor={`${id}-exclusoes`} className="block text-sm font-bold text-[#004276]">Itens fora do escopo de fornecimento</label>
             <p id={`${id}-exclusoes-ajuda`} className="mt-1 text-xs leading-relaxed text-slate-600">Edite ou remova os itens que não deseja citar. A primeira linha é o título; deixe o campo vazio para ocultar a seção no PDF.</p>
@@ -111,7 +109,7 @@ export function PropostaDocumentoCampos(props: PropostaDocumentoCamposProps) {
           <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-600">O padrão será usado nas novas propostas. As propostas já salvas mantêm seu próprio texto.</p>
         </div>
 
-        <div className="min-w-0 space-y-1.5 rounded-xl border border-slate-200 bg-slate-50/60 p-4 @min-[40rem]:col-span-2">
+        <div className="min-w-0 space-y-1.5 rounded-lg border border-slate-200 bg-slate-50/60 p-3 @min-[40rem]:col-span-2">
           <label htmlFor={`${id}-logo`} className="block text-sm font-semibold text-slate-700">Logo personalizada <span className="font-normal text-slate-600">(opcional)</span></label>
           <p id={`${id}-logo-ajuda`} className="text-xs leading-relaxed text-slate-600">Informe o endereço da imagem para personalizar o PDF.</p>
           <input id={`${id}-logo`} type="url" inputMode="url" aria-describedby={`${id}-logo-ajuda`}

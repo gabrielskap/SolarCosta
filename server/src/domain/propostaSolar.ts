@@ -31,6 +31,14 @@ export function entradaSolarZerada(): EntradaSolar {
     reajustePct:0,degradacaoInicialPct:0,degradacaoAnualPct:0,manutencaoAnual:0,reajusteManutencaoPct:0,
     trocaInversorAno:0,trocaInversorValor:0,poupancaMesPct:0,geracaoAnualExcel:0 };
 }
+export function quantidadeInstaladaDaProposta(
+  modo: EntradaSolar['modo'],
+  modulosLevantamento: number | undefined,
+  modulosEquipamentos: number,
+): number | null {
+  return modulosLevantamento ?? (modo === 'tecnico' && modulosEquipamentos > 0 ? modulosEquipamentos : null);
+}
+
 const soma = (v: number[]) => v.reduce((a,b)=>a+b,0);
 const media = (v: number[]) => soma(v)/12;
 export { calcularParcela } from './financiamento.js';

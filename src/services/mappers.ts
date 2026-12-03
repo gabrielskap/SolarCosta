@@ -380,6 +380,7 @@ function paraPropostaItem(linha: any): PropostaItem {
   return {
     id: linha.id,
     produtoId: linha.produto_id ?? undefined,
+    tipoProduto: linha.tipo_produto == null ? undefined : slugDoTipoProduto(linha.tipo_produto),
     kitId: linha.kit_id ?? undefined,
     descricao: linha.descricao,
     qtd: num(linha.qtd),

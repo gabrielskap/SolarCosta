@@ -1,8 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
-  LayoutDashboard, Users, FileText, FileCheck, DollarSign, Package, UserCheck, LogOut, ChevronRight, X, Calendar, BarChart3, History, HardHat, Globe, MessageCircle,
-  Truck, Boxes, Sun, SlidersHorizontal, ChevronDown
+  LayoutDashboard, Users, FileText, FileCheck, DollarSign, Package, UserCheck, LogOut, X, Calendar, BarChart3, History, HardHat, Globe, MessageCircle,
+  Truck, Boxes, Sun, SlidersHorizontal, ChevronDown, PanelLeftClose, PanelLeftOpen
 } from 'lucide-react';
 import { User, UserPermissions } from '../types';
 import logoFull from '../assets/logo-full.png';
@@ -14,6 +14,9 @@ interface SidebarProps {
   setIsOpenMobile?: (open: boolean) => void;
 }
 
+const sectionHeadingClass = 'mb-1 px-2.5 text-[10px] font-semibold uppercase tracking-wider text-blue-200';
+const iconButtonClass = 'size-10 shrink-0 place-items-center rounded-md text-blue-200 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solar md:size-8';
+
 export const Sidebar: React.FC<SidebarProps> = ({
   currentUser,
   onLogout,
@@ -21,6 +24,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
   setIsOpenMobile = (_open: boolean) => { },
 }) => {
   const location = useLocation();
+  const [recolhida, setRecolhida] = useState(false);
+  const rotuloAlternancia = recolhida ? 'Expandir menu' : 'Recolher menu';
+  const IconeAlternancia = recolhida ? PanelLeftOpen : PanelLeftClose;
+  const rotuloItemClass = recolhida ? 'md:sr-only' : undefined;
+  const menuRowClass = `flex min-h-10 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] leading-4 font-medium transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solar md:min-h-8 ${
+    recolhida ? 'md:justify-center md:px-0' : ''
+  }`;
+  const menuLinkClass = ({ isActive }: { isActive: boolean }) =>
+    `${menuRowClass} border-l-2 ${recolhida ? 'md:border-r-2 md:border-r-transparent' : ''} ${isActive
+      ? 'border-solar bg-marca-profundo font-semibold text-white'
+      : 'border-transparent text-blue-100 hover:bg-white/10 hover:text-white'}`;
 
   const getInitials = (name: string) => {
     const parts = name.trim().split(/\s+/);
@@ -88,36 +102,45 @@ export const Sidebar: React.FC<SidebarProps> = ({
         o perfil do usuário e botão de logout sempre visíveis.
       */}
       <aside
-        className={`fixed top-0 left-0 bottom-0 z-40 w-80 max-w-[85vw] altura-viewport overflow-hidden bg-[#004276] text-white flex flex-col transition-transform duration-300 ease-in-out shrink-0 select-none ${
-          isOpenMobile ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
+        id="menu-principal"
+        className={`altura-viewport fixed inset-y-0 left-0 z-40 flex w-64 max-w-[calc(100vw-2rem)] shrink-0 select-none flex-col overflow-hidden bg-marca text-white transition-[transform,visibility] duration-300 ease-in-out md:relative md:max-w-none ${recolhida ? 'md:w-16' : ''} ${
+          isOpenMobile ? 'visible translate-x-0' : 'invisible -translate-x-full md:visible md:translate-x-0'
         }`}
       >
         {/* Brand Header — fixo no topo */}
-        <div className="p-4 px-5 flex items-center justify-between border-b border-blue-900/50 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <img src={logoFull} alt="Solar Costa" className="h-9 w-auto object-contain shrink-0" />
-          </div>
+        <div className={`flex min-h-14 shrink-0 items-center justify-between border-b border-white/10 px-4 py-1.5 ${recolhida ? 'md:justify-center md:px-0' : ''}`}>
+          <img src={logoFull} alt="Solar Costa" className={`h-8 w-auto object-contain ${recolhida ? 'md:hidden' : ''}`} />
+          <button
+            type="button"
+            onClick={() => setRecolhida((valor) => !valor)}
+            aria-expanded={!recolhida}
+            aria-controls="navegacao-principal"
+            aria-label={rotuloAlternancia}
+            title={rotuloAlternancia}
+            className={`${iconButtonClass} hidden md:grid`}
+          >
+            <IconeAlternancia className="size-4" />
+          </button>
           <button
             onClick={() => setIsOpenMobile(false)}
             aria-label="Fechar menu"
-            className="md:hidden text-slate-300 hover:text-white p-1 rounded-lg hover:bg-blue-900/40 transition shrink-0"
+            className={`${iconButtonClass} grid md:hidden`}
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Navigation Sections — rolagem independente na área central com folga inferior */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain sidebar-scrollbar pt-4 pb-8 px-3 space-y-5">
+        <nav id="navegacao-principal" aria-label="Menu principal" className="sidebar-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-2.5 py-2.5">
           {navItems.map((group) => {
             const itensVisiveis = group.items.filter(podeVer);
             if (itensVisiveis.length === 0) return null;
 
             return (
-              <div key={group.section}>
-                <h3 className="text-[11px] font-bold text-blue-300/80 tracking-wider uppercase px-3 mb-1.5 whitespace-nowrap">
+              <div key={group.section} className={recolhida ? 'md:border-b md:border-white/10 md:pb-2' : undefined}>
+                <h3 className={`${sectionHeadingClass} ${rotuloItemClass ?? ''}`}>
                   {group.section}
                 </h3>
-                <div className="space-y-1">
+                <div className="space-y-0.5">
                   {itensVisiveis.map((item) => {
                     const Icon = item.icon;
                     return (
@@ -126,25 +149,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         to={item.to}
                         onClick={() => setIsOpenMobile(false)}
                         title={item.label}
-                        className={({ isActive }) =>
-                          `group w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-150 ${
-                            isActive
-                              ? 'bg-[#002e5c] text-white font-semibold border border-[#FFD100] shadow-sm'
-                              : 'text-blue-100 hover:bg-blue-900/40 hover:text-white border border-transparent'
-                          }`
-                        }
+                        className={menuLinkClass}
                       >
                         {({ isActive }) => (
                           <>
-                            <div className="flex items-center gap-3 min-w-0">
-                              <Icon
-                                className={`w-4 h-4 shrink-0 transition-colors ${
-                                  isActive ? 'text-[#FFD100]' : 'text-blue-200 group-hover:text-white'
-                                }`}
-                              />
-                              <span className="truncate whitespace-nowrap">{item.label}</span>
-                            </div>
-                            {isActive && <ChevronRight className="w-4 h-4 text-[#FFD100] shrink-0 ml-2" />}
+                            <Icon className={`size-4 shrink-0 ${isActive ? 'text-solar' : 'text-blue-200'}`} />
+                            <span className={rotuloItemClass}>{item.label}</span>
                           </>
                         )}
                       </NavLink>
@@ -157,22 +167,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           {/* Seção Parâmetros (Accordion estilizado) */}
           <div>
-            <h3 className="text-[11px] font-bold text-blue-300/80 tracking-wider uppercase px-3 mb-1.5 whitespace-nowrap">
+            <h3 className={`${sectionHeadingClass} ${rotuloItemClass ?? ''}`}>
               SISTEMA
             </h3>
-            <details open={isParametrosActive || true} className="group space-y-1">
-              <summary className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium cursor-pointer list-none transition-all select-none [&::-webkit-details-marker]:hidden ${
+            <details open className="group/parametros">
+              <summary title="Parâmetros" className={`${menuRowClass} cursor-pointer list-none border-l-2 border-transparent [&::-webkit-details-marker]:hidden ${recolhida ? 'md:border-r-2' : ''} ${
                 isParametrosActive
-                  ? 'bg-blue-900/30 text-white font-semibold'
-                  : 'text-blue-100 hover:bg-blue-900/40 hover:text-white'
+                  ? 'bg-white/10 text-white font-semibold'
+                  : 'text-blue-100 hover:bg-white/10 hover:text-white'
               }`}>
-                <div className="flex items-center gap-3 min-w-0">
-                  <SlidersHorizontal className={`w-4 h-4 shrink-0 ${isParametrosActive ? 'text-[#FFD100]' : 'text-blue-200'}`} />
-                  <span className="truncate whitespace-nowrap">Parâmetros</span>
-                </div>
-                <ChevronDown className="w-4 h-4 text-blue-300 shrink-0 transition-transform duration-200 group-open:rotate-180 ml-2" />
+                <SlidersHorizontal className={`size-4 shrink-0 ${isParametrosActive ? 'text-solar' : 'text-blue-200'}`} />
+                <span className={rotuloItemClass}>Parâmetros</span>
+                <ChevronDown className={`ml-auto size-3.5 shrink-0 text-blue-200 transition-transform group-open/parametros:rotate-180 ${recolhida ? 'md:hidden' : ''}`} />
               </summary>
-              <div className="pl-3 ml-2.5 border-l border-blue-800/60 space-y-1 pt-1">
+              <div className={`ml-4 space-y-0.5 border-l border-white/15 pl-2 pt-0.5 ${recolhida ? 'md:ml-0 md:border-l-0 md:pl-0' : ''}`}>
                 {parametrosItems.map((item) => {
                   const SubIcon = item.icon;
                   return (
@@ -181,25 +189,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       to={item.to}
                       onClick={() => setIsOpenMobile(false)}
                       title={item.label}
-                      className={({ isActive }) =>
-                        `group w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-all duration-150 ${
-                          isActive
-                            ? 'bg-[#002e5c] text-white font-semibold border border-[#FFD100] shadow-sm'
-                            : 'text-blue-100 hover:bg-blue-900/40 hover:text-white border border-transparent'
-                        }`
-                      }
+                      className={menuLinkClass}
                     >
                       {({ isActive }) => (
                         <>
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <SubIcon
-                              className={`w-4 h-4 shrink-0 transition-colors ${
-                                isActive ? 'text-[#FFD100]' : 'text-blue-200 group-hover:text-white'
-                              }`}
-                            />
-                            <span className="truncate whitespace-nowrap">{item.label}</span>
-                          </div>
-                          {isActive && <ChevronRight className="w-3.5 h-3.5 text-[#FFD100] shrink-0 ml-2" />}
+                          <SubIcon className={`size-4 shrink-0 ${isActive ? 'text-solar' : 'text-blue-200'}`} />
+                          <span className={rotuloItemClass}>{item.label}</span>
                         </>
                       )}
                     </NavLink>
@@ -208,19 +203,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             </details>
           </div>
-        </div>
+        </nav>
 
         {/* Footer User Profile — fixo no rodapé */}
-        <div className="area-segura-inferior p-3 px-4 bg-blue-950/95 border-t border-blue-900/80 flex items-center justify-between shrink-0 gap-2 z-10 shadow-md">
+        <div className={`flex shrink-0 items-center justify-between gap-2 border-t border-white/10 bg-marca-escuro px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] ${recolhida ? 'md:flex-col md:gap-1' : ''}`}>
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-full bg-[#FFD100] text-[#004276] font-extrabold text-xs flex items-center justify-center shrink-0 shadow">
+            <div title={currentUser.nome} aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-full bg-solar text-xs font-bold text-marca">
               {getInitials(currentUser.nome)}
             </div>
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-white truncate whitespace-nowrap" title={currentUser.nome}>
+            <div className={`min-w-0 ${rotuloItemClass ?? ''}`}>
+              <p className="truncate text-xs leading-4 font-semibold text-white" title={currentUser.nome}>
                 {currentUser.nome}
               </p>
-              <p className="text-[10px] text-blue-300 truncate whitespace-nowrap" title={currentUser.cargo || currentUser.perfil}>
+              <p className="truncate text-[11px] leading-4 text-blue-200" title={currentUser.cargo || currentUser.perfil}>
                 {currentUser.cargo || currentUser.perfil}
               </p>
             </div>
@@ -229,7 +224,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onClick={onLogout}
             title="Sair do sistema"
             aria-label="Sair do sistema"
-            className="p-1.5 text-blue-300 hover:text-rose-400 rounded-lg hover:bg-blue-900/50 transition shrink-0"
+            className={`${iconButtonClass} grid`}
           >
             <LogOut className="w-4 h-4" />
           </button>

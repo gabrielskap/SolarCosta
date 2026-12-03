@@ -838,6 +838,9 @@ export default function App() {
         <div className="flex items-center gap-2">
           <button
             onClick={() => setIsMobileSidebarOpen(!isMobileSidebarOpen)}
+            aria-label={isMobileSidebarOpen ? 'Fechar menu' : 'Abrir menu'}
+            aria-expanded={isMobileSidebarOpen}
+            aria-controls="menu-principal"
             className="p-1.5 hover:bg-blue-900/60 rounded-lg text-white"
           >
             <Menu className="w-6 h-6" />
@@ -861,7 +864,7 @@ export default function App() {
         </div>
       </header>
 
-      <div className="flex-1 flex h-full overflow-hidden relative">
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <Sidebar
           currentUser={currentUser}
           onLogout={() => void handleLogout()}
@@ -869,7 +872,7 @@ export default function App() {
           setIsOpenMobile={setIsMobileSidebarOpen}
         />
 
-        <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden md:pl-80">
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <header className="hidden md:flex items-center justify-between gap-3 bg-white border-b border-slate-200 px-6 py-2.5 shrink-0 z-10">
             <span className="text-xs font-semibold text-slate-500 first-letter:uppercase">
               {new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })}

@@ -199,6 +199,7 @@ export interface Kit {
 export interface PropostaItem {
   id: string;
   produtoId?: string;
+  tipoProduto?: TipoProdutoSlug;
   /** Preenchido quando a linha veio de um kit do catálogo. */
   kitId?: string;
   descricao: string;

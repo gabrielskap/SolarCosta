@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useId } from 'react';
 import {
   Plus, Trash2, Calculator, Check, FileText, Download, Sparkles, Loader2,
   MapPinned, ArrowLeft, Boxes, User as UserIcon, Zap, Sun, CreditCard,
-  Save, ShieldCheck, Info, CheckCircle2, Sliders, MapPin, X
+  Save, ShieldCheck, Info, CheckCircle2, Sliders, MapPin, X, ChevronLeft, ChevronRight, ChevronDown
 } from 'lucide-react';
 import { ModalCabecalho } from './comuns/ModalCabecalho';
 import { dataDaProposta } from '../utils/dataProposta';
@@ -23,6 +23,7 @@ import { listarPlacas, type PlacaSolar } from '../services/placas';
 import { calcularFinanciamento, moeda, type AjustesFinanciamento, type CampoFinanciamento } from '../../server/src/domain/financiamento';
 import { calcularProposta, entradaSolarZerada, type EntradaSolar } from '../../server/src/domain/propostaSolar';
 import { PropostaPremissas } from './PropostaPremissas';
+import { DicaProposta } from './DicaProposta';
 import { FioBPropostaCampos } from './FioBPropostaCampos';
 import { FIO_B_PADRAO } from '../../server/src/domain/fioB';
 import { GARANTIAS_PROPOSTA_PADRAO, textoGarantiasProposta } from './GarantiasPropostaCampos';
@@ -62,8 +63,13 @@ interface ProposalCalculatorViewProps {
   onBack?: () => void;
 }
 
-/** Rótulos dos passos do formulário no celular; a ordem espelha os selos 1-5 das seções. */
-const PASSOS = ['Cliente', 'Sistema', 'Kit', 'Pagamento', 'Observações'] as const;
+const PASSOS = [
+  { rotulo: 'Cliente', icone: UserIcon },
+  { rotulo: 'Sistema', icone: Sun },
+  { rotulo: 'Kit', icone: Boxes },
+  { rotulo: 'Pagamento', icone: CreditCard },
+  { rotulo: 'Documento', icone: FileText },
+] as const;
 
 /**
  * Remonta o bloco do telhado a partir da proposta gravada.
@@ -439,18 +445,29 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
 
   // Modal to add catalog item
   const [isAddItemOpen, setIsAddItemOpen] = useState(false);
-  /*
-   * Navegação por seção NO CELULAR.
-   *
-   * Não é um wizard: nenhuma seção é desmontada — as escondidas saem por CSS
-   * (`hidden md:block`). Todo o estado dos ~35 campos continua vivo, os
-   * cálculos seguem rodando e o salvamento enxerga o formulário inteiro.
-   * A única coisa que muda é o que cabe na tela de uma vez.
-   *
-   * No desktop (md+) isto não existe: as cinco seções aparecem empilhadas
-   * como sempre.
-   */
+  // As etapas ficam montadas para preservar os campos e editores ao navegar.
   const [secaoVisivel, setSecaoVisivel] = useState(1);
+  const inicioEtapas = useRef<HTMLDivElement>(null);
+  const barraEtapas = useRef<HTMLDivElement>(null);
+  const dataPropostaRef = useRef<HTMLInputElement>(null);
+
+  const abrirEtapa = (numero: number, botao?: HTMLElement, campoId?: string) => {
+    setSecaoVisivel(numero);
+    requestAnimationFrame(() => {
+      const inicio = inicioEtapas.current;
+      const barra = barraEtapas.current;
+      if (inicio && barra && inicio.getBoundingClientRect().top < barra.getBoundingClientRect().top) {
+        inicio.scrollIntoView({ block: 'start' });
+      }
+      barra?.querySelector('[aria-current="step"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const campo = campoId && document.getElementById(campoId);
+      const alvo = campo || botao || document.getElementById('proposta-etapa-' + numero);
+      alvo?.focus({ preventScroll: true });
+      if (campo && campo.getBoundingClientRect().bottom > window.innerHeight) {
+        campo.scrollIntoView({ block: 'nearest' });
+      }
+    });
+  };
 
   /*
    * Seleção do modal de adicionar item.
@@ -709,42 +726,57 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
   // POST falha depois que o PDF já foi aberto/impresso com dados fictícios.
   const validarProposta = (rascunho = false, silencioso = false): boolean => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dataProposta) || !Number.isFinite(Date.parse(dataProposta))) {
-      if (!silencioso) showToast('Data inválida', 'error', 'Informe a data da proposta.');
+      if (!silencioso) {
+        showToast('Data inválida', 'error', 'Informe a data da proposta.');
+        dataPropostaRef.current?.focus();
+      }
       return false;
     }
     if (silencioso && (!clienteNome.trim() || cpfInvalido)) return false;
     if (!clienteNome.trim()) {
       showToast('Campos incompletos', 'error', 'Informe o nome do cliente.');
+      abrirEtapa(1, undefined, idCampos + '-campo-1');
       return false;
     }
     if (cpfInvalido) {
       showToast('Documento inválido', 'error', `Verifique o ${docLabel(cpfCnpj)} informado.`);
+      abrirEtapa(1, undefined, idCampos + '-campo-2');
       return false;
     }
     if (rascunho) return true;
     if (financiamentoPendente) {
-      showToast('Financiamento incompleto', 'error', Object.values(financiamento.erros).join(' ')); return false;
+      showToast('Financiamento incompleto', 'error', Object.values(financiamento.erros).join(' '));
+      abrirEtapa(4);
+      return false;
     }
     if (!preservarLegado && !calculoSolar.completo) {
-      showToast('Pendente de preenchimento', 'error', calculoSolar.erros.join(' ')); return false;
+      showToast('Pendente de preenchimento', 'error', calculoSolar.erros.join(' '));
+      abrirEtapa(2);
+      return false;
     }
     if (formaPagamento === 'cartao' && parcelasCartao <= 0) {
-      showToast('Prazo inválido', 'error', 'Informe o número de parcelas do financiamento.'); return false;
+      showToast('Prazo inválido', 'error', 'Informe o número de parcelas do financiamento.');
+      abrirEtapa(4, undefined, idCampos + '-campo-23');
+      return false;
     }
     if (consumoKwh <= 0) {
       showToast('Campos incompletos', 'error', 'Informe um consumo médio (kWh/mês) maior que zero.');
+      abrirEtapa(2, undefined, idCampos + '-campo-9');
       return false;
     }
     if (tarifaKwh <= 0) {
       showToast('Campos incompletos', 'error', 'Informe uma tarifa de energia válida.');
+      abrirEtapa(2);
       return false;
     }
     if (hsp <= 0) {
       showToast('Campos incompletos', 'error', 'Informe o HSP (horas de sol pleno) da cidade.');
+      abrirEtapa(2);
       return false;
     }
     if (!rascunho && kitItens.length === 0) {
       showToast('Kit vazio', 'error', 'Adicione pelo menos um item do catálogo antes de gerar a proposta.');
+      abrirEtapa(3);
       return false;
     }
     if (!rascunho && levantamentoTelhado?.placas.length) {
@@ -753,6 +785,7 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
           (item.produtoId && slugDoTipoProduto(produtos.find(p => p.id === item.produtoId)?.tipo) === 'modulo' ? item.qtd : 0)), 0);
       if (contar(kitItens) !== levantamentoTelhado.placas.length) {
         showToast('Equipamentos diferentes do layout', 'error', `O levantamento tem ${levantamentoTelhado.placas.length} módulos. Ajuste os itens/kit para a mesma quantidade antes de salvar.`);
+        abrirEtapa(3);
         return false;
       }
     }
@@ -884,105 +917,76 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
   const handleGeneratePDF = () => { void salvar(true); };
 
   return (
-      <div className="proposta-orcamento space-y-5">
-        {/* Top Header */}
-          <div className="proposta-campos flex flex-col xl:flex-row xl:items-center justify-between gap-4 bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs">
-            <div>
-              {onBack && (
-                <button
-                  onClick={onBack}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-[#004276] mb-1 transition"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  Voltar para propostas
-                </button>
-              )}
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="text-xl sm:text-2xl font-black text-[#004276]">
-                  {editando ? 'Editar proposta' : 'Nova proposta'}
-                </h1>
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-[#004276] border border-blue-200">
-                  {editando ? `Nº ${propostaExistente!.numero || '—'}` : 'Rascunho'}
-                </span>
-                <span className="text-xs text-slate-600 font-medium">
-                  · criada em {editando ? propostaExistente!.dataCriacao : new Date().toLocaleDateString('pt-BR')}
-                  · válida por {paramNum(config, 'proposta.validade_dias', 10)} dias
-                </span>
-              </div>
-              <label className="mt-3 flex flex-wrap items-center gap-2 text-xs font-bold text-slate-600">
-                Data da proposta
-                <input
-                  type="date"
-                  value={dataProposta}
-                  onChange={e => setDataProposta(e.target.value)}
-                  required
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:outline-none focus:border-[#004276]"
-                />
-              </label>
-              {ultimaVersaoSalva && (
-                <p className="text-xs text-slate-600 mt-1 flex items-center gap-1.5" role="status">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                  Última versão salva às {ultimaVersaoSalva.toLocaleTimeString('pt-BR')}
-                </p>
-              )}
-            </div>
+    <div className="proposta-orcamento">
+      <header className="proposta-cabecalho">
+        <div className="min-w-0">
+          {onBack && (
+            <button type="button" onClick={onBack} className="inline-flex items-center gap-1.5 py-1 text-xs font-semibold text-slate-600 hover:text-[#004276]">
+              <ArrowLeft className="size-3.5" aria-hidden="true" />
+              Propostas
+            </button>
+          )}
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+              {editando ? 'Editar proposta' : 'Nova proposta'}
+            </h1>
+            <span className="rounded-md border border-blue-100 bg-blue-50 px-2 py-0.5 text-xs font-semibold text-[#004276]">
+              {editando ? 'Nº ' + (propostaExistente!.numero || '—') : 'Rascunho'}
+            </span>
+          </div>
+          {ultimaVersaoSalva && (
+            <p className="mt-1 flex items-center gap-1.5 text-xs text-emerald-700" role="status">
+              <Check className="size-3.5" aria-hidden="true" />
+              Salva às {ultimaVersaoSalva.toLocaleTimeString('pt-BR')}
+            </p>
+          )}
+        </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  onClick={handleSaveDraft}
-                  disabled={salvamentoEmCurso}
-                  className="px-3.5 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-bold rounded-xl text-xs sm:text-sm shadow-xs transition flex items-center gap-1.5 disabled:opacity-50"
-                >
-                  {salvamentoEmCurso ? (
-                    <Loader2 className="w-4 h-4 animate-spin text-slate-500" />
-                  ) : (
-                    <Save className="w-4 h-4 text-slate-500" />
-                  )}
-                  <span>{editando ? 'Salvar alterações' : 'Salvar rascunho'}</span>
-                </button>
-                <button
-                  onClick={handleGeneratePDF}
-                  disabled={salvamentoEmCurso}
-                  className="px-4 py-2 bg-[#004276] hover:bg-[#003159] text-white font-bold rounded-xl text-xs sm:text-sm shadow-xs transition flex items-center gap-1.5 disabled:opacity-50"
-                >
-                  <FileText className="w-4 h-4" />
-                  <span>Gerar proposta em PDF</span>
-                </button>
-              </div>
-            </div>
+        <div className="proposta-campos flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <label className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            Data da proposta
+            <input ref={dataPropostaRef} type="date" value={dataProposta} onChange={e => setDataProposta(e.target.value)} required />
+          </label>
+          <span className="text-xs text-slate-600">Validade de {paramNum(config, 'proposta.validade_dias', 10)} dias</span>
+        </div>
+      </header>
 
-              {/* Main Form Layout (8/12 Form, 4/12 Sidebar Sticky) */}
-              <div className="grid min-w-0 grid-cols-1 xl:grid-cols-[minmax(0,1fr)_20rem] 2xl:grid-cols-[minmax(0,1fr)_23rem] gap-5 items-start">
+      <div ref={inicioEtapas} />
+      <div ref={barraEtapas} className="proposta-barra">
+        <nav aria-label="Etapas da proposta" className="proposta-etapas">
+          {PASSOS.map(({ rotulo, icone: Icone }, i) => {
+            const numero = i + 1;
+            return (
+              <button
+                key={rotulo}
+                type="button"
+                aria-current={numero === secaoVisivel ? 'step' : undefined}
+                aria-controls={numero === 2 ? 'proposta-etapa-2 proposta-telhado' : 'proposta-etapa-' + numero}
+                onClick={e => abrirEtapa(numero, e.currentTarget)}
+              >
+                <Icone className="size-4 shrink-0" aria-hidden="true" />
+                {rotulo}
+              </button>
+            );
+          })}
+        </nav>
+        <div className="proposta-acoes">
+          <button type="button" onClick={handleSaveDraft} disabled={salvamentoEmCurso} className="proposta-acao proposta-acao-secundaria">
+            {salvamentoEmCurso ? <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden="true" /> : <Save className="size-4 shrink-0" aria-hidden="true" />}
+            {editando ? 'Salvar alterações' : 'Salvar rascunho'}
+          </button>
+          <button type="button" onClick={handleGeneratePDF} disabled={salvamentoEmCurso} className="proposta-acao proposta-acao-primaria">
+            <FileText className="size-4 shrink-0" aria-hidden="true" />
+            Gerar PDF
+          </button>
+        </div>
+      </div>
 
-                    {/* LEFT FORM (8/12) */}
-                    <div className="min-w-0 space-y-5">
-                      {/* Passos — no celular */}
-                      <nav id="proposta-etapas" aria-label="Etapas da proposta" className="md:hidden flex gap-2 overflow-x-auto pb-2">
-                        {PASSOS.map((rotulo, i) => {
-                          const numero = i + 1;
-                          const ativo = numero === secaoVisivel;
-                          return (
-                            <button
-                              key={rotulo}
-                              type="button"
-                              aria-current={ativo ? 'step' : undefined}
-                              aria-controls={numero === 2 ? 'proposta-etapa-2 proposta-telhado' : `proposta-etapa-${numero}`}
-                              onClick={() => setSecaoVisivel(numero)}
-                  className={`shrink-0 min-h-11 px-3 py-2.5 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 ${ativo ? 'bg-[#004276] text-white border-[#004276] shadow-xs' : 'bg-white text-slate-600 border-slate-200'
-                                }`}
-                            >
-                  <span className="flex h-5 w-5 items-center justify-center rounded-full text-xs">
-                    {numero}
-                  </span>
-                  {rotulo}
-                </button>
-              );
-            })}
-          </nav>
-          
+      <div className="proposta-layout">
+        <div className="min-w-0 space-y-3">
           {/* Section 1: Dados do cliente */}
-          <div id="proposta-etapa-1" role="region" aria-labelledby="proposta-etapa-1-titulo" className={`proposta-secao proposta-campos bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs space-y-5 ${secaoVisivel === 1 ? '' : 'hidden md:block'}`}>
-            <CabecalhoSecaoProposta id="proposta-etapa-1-titulo" titulo="Dados do cliente" descricao="Identificação, contato e endereço de instalação." icone={UserIcon} acao={<span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-600">{linkedLead ? `Lead ${linkedLead.numero}` : 'Sem lead vinculado'}</span>} />
+          <div id="proposta-etapa-1" role="region" aria-labelledby="proposta-etapa-1-titulo" tabIndex={-1} hidden={secaoVisivel !== 1} className="proposta-secao proposta-campos proposta-cartao space-y-3">
+            <CabecalhoSecaoProposta id="proposta-etapa-1-titulo" titulo="Dados do cliente" descricao="Identificação, contato e endereço de instalação." icone={UserIcon} />
 
             {/* Lead Vinculado Combobox */}
                                     <div className="relative" onBlur={e => {
@@ -998,7 +1002,7 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
                                           aria-activedescendant={listaLeadsAberta ? 'opcao-lead-' + indiceLead : undefined}
                                           autoComplete="off"
                                           value={listaLeadsAberta ? buscaLead : linkedLead ? rotuloLead(linkedLead) : ''}
-                                          placeholder="Pesquise por nome, número do lead ou cidade..."
+                                          placeholder="Nome, número do lead ou cidade"
                                           onFocus={() => { setBuscaLead(''); setIndiceLead(0); setListaLeadsAberta(true); }}
                                           onChange={e => { setBuscaLead(e.target.value); setIndiceLead(0); setListaLeadsAberta(true); }}
                                           onKeyDown={e => {
@@ -1040,8 +1044,8 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
             </div>
 
             {/* Grid dos Dados do Cliente */}
-            <div className="grid grid-cols-1 @min-[32rem]:grid-cols-2 gap-4">
-              <div className="min-w-0 @min-[32rem]:col-span-2">
+            <div className="grid grid-cols-1 gap-3 @min-[18rem]:grid-cols-2 @min-[39rem]:grid-cols-4">
+              <div className="min-w-0 @min-[18rem]:col-span-2">
                 <label htmlFor={`${idCampos}-campo-1`} className="block text-xs font-bold uppercase text-slate-500 mb-1">
                   Nome / razão social
                 </label>
@@ -1120,7 +1124,7 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
                 />
               </div>
 
-              <div className="min-w-0 @min-[32rem]:col-span-2">
+              <div className="min-w-0 @min-[18rem]:col-span-2">
                 <label htmlFor={`${idCampos}-campo-6`} className="block text-xs font-bold uppercase text-slate-500 mb-1">
                   Endereço da instalação
                 </label>
@@ -1136,7 +1140,7 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
               </div>
 
               {/* Telhado & Concessionária */}
-              <div className="min-w-0">
+              <div className="min-w-0 @min-[39rem]:col-span-2">
                 <label htmlFor={`${idCampos}-campo-7`} className="block text-xs font-bold uppercase text-slate-500 mb-1">
                   Tipo de telhado
                 </label>
@@ -1153,7 +1157,7 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
                 </select>
               </div>
 
-              <div className="min-w-0">
+              <div className="min-w-0 @min-[39rem]:col-span-2">
                 <label htmlFor={`${idCampos}-campo-8`} className="block text-xs font-bold uppercase text-slate-500 mb-1">
                   Concessionária
                 </label>
@@ -1172,15 +1176,16 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
           </div>
 
           {/* Section 2: Dimensionamento do sistema */}
-          <div id="proposta-etapa-2" role="region" aria-labelledby="proposta-etapa-2-titulo" className={`proposta-secao proposta-campos bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs space-y-5 ${secaoVisivel === 2 ? '' : 'hidden md:block'}`}>
-            <CabecalhoSecaoProposta id="proposta-etapa-2-titulo" titulo="Dimensionamento do sistema" descricao="Consumo, irradiação e parâmetros usados na estimativa de geração." icone={Sun} />
+          <div id="proposta-etapa-2" role="region" aria-labelledby="proposta-etapa-2-titulo" tabIndex={-1} hidden={secaoVisivel !== 2} className="proposta-secao proposta-campos proposta-cartao space-y-3">
+            <CabecalhoSecaoProposta id="proposta-etapa-2-titulo" titulo="Dimensionamento do sistema" icone={Sun} />
 
             {/* Inputs Principais de Dimensionamento */}
-            <div className="grid grid-cols-1 @min-[24rem]:grid-cols-2 @min-[42rem]:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 gap-x-3 gap-y-2 @min-[16rem]:grid-cols-2 @min-[33rem]:grid-cols-3">
               <div>
-                <label htmlFor={`${idCampos}-campo-9`} className="block text-xs font-bold uppercase text-slate-500 mb-1">
-                  Consumo médio <span className="text-slate-600 font-normal">(KWH)</span>
-                </label>
+                <div className="proposta-rotulo-dica">
+                  <label htmlFor={`${idCampos}-campo-9`}>Consumo médio (kWh/mês)</label>
+                  <DicaProposta assunto="o consumo médio" texto="Editar este valor substitui o histórico por uma única unidade consumidora com o mesmo consumo nos 12 meses. Use Consumo mensal para editar por mês ou unidade." />
+                </div>
                 <input id={`${idCampos}-campo-9`}
                   type="number"
                   value={consumoKwh}
@@ -1197,9 +1202,10 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
               </div>
 
               <div>
-                <label htmlFor={`${idCampos}-campo-10`} className="block text-xs font-bold uppercase text-slate-500 mb-1">
-                  Tarifa <span className="text-slate-600 font-normal">(R$/KWH)</span>
-                </label>
+                <div className="proposta-rotulo-dica">
+                  <label htmlFor={`${idCampos}-campo-10`}>Tarifa (R$/kWh)</label>
+                  <DicaProposta assunto="a tarifa" texto="Informe o valor do kWh da conta. Os valores fixos da fatura ficam em Conta e Fio B." />
+                </div>
                 <input id={`${idCampos}-campo-10`}
                   type="number"
                   step="0.01"
@@ -1210,9 +1216,10 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
               </div>
 
               <div>
-                <label htmlFor={`${idCampos}-campo-11`} className="block text-xs font-bold uppercase text-slate-500 mb-1">
-                  HSP média <span className="text-slate-600 font-normal">(H/DIA)</span>
-                </label>
+                <div className="proposta-rotulo-dica">
+                  <label htmlFor={`${idCampos}-campo-11`}>HSP média (h/dia)</label>
+                  <DicaProposta assunto="o HSP médio" texto="Horas de Sol Pleno médias na região. Editar este valor aplica o mesmo HSP aos 12 meses." />
+                </div>
                 <input id={`${idCampos}-campo-11`}
                   type="number"
                   step="0.1"
@@ -1227,9 +1234,10 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
               </div>
 
               <div>
-                <label htmlFor={`${idCampos}-campo-12`} className="block text-xs font-bold uppercase text-slate-500 mb-1">
-                  Perdas <span className="text-slate-600 font-normal">(%)</span>
-                </label>
+                <div className="proposta-rotulo-dica">
+                  <label htmlFor={`${idCampos}-campo-12`}>Perdas (%)</label>
+                  <DicaProposta assunto="as perdas" texto="Redução estimada da geração por fatores como temperatura, sujeira e eficiência dos equipamentos." />
+                </div>
                 <input id={`${idCampos}-campo-12`}
                   type="number"
                   step="0.5"
@@ -1240,14 +1248,14 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
               </div>
 
               <div>
-                <label htmlFor={`${idCampos}-campo-13`} className="block text-xs font-bold uppercase text-slate-500 mb-1">
-                  Módulo <span className="text-slate-600 font-normal">(WP)</span>
-                </label>
+                <div className="proposta-rotulo-dica">
+                  <label htmlFor={`${idCampos}-campo-13`}>Potência do módulo (Wp)</label>
+                  <DicaProposta assunto="a potência do módulo" texto={levantamentoTelhado ? 'Altere a potência do módulo no levantamento do telhado.' : 'Informe a potência nominal de um módulo fotovoltaico, em watts-pico.'} />
+                </div>
                 <input id={`${idCampos}-campo-13`}
                   type="number"
                   value={moduloWp}
                   disabled={!!levantamentoTelhado}
-                  title={levantamentoTelhado ? 'Altere a potência do módulo no levantamento do telhado.' : undefined}
                   onChange={(e) => setModuloWp(Number(e.target.value))}
                   className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-900 focus:outline-none focus:border-[#004276] transition disabled:opacity-60"
                 />
@@ -1260,16 +1268,16 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
                 módulo cadastradas, e sem elas a área imprimia 0 m² no PDF.
               */}
               <div>
-                <label htmlFor={`${idCampos}-campo-14`} className="block text-xs font-bold uppercase text-slate-500 mb-1">
-                  Área estimada <span className="text-slate-600 font-normal">(M²)</span>
-                </label>
+                <div className="proposta-rotulo-dica">
+                  <label htmlFor={`${idCampos}-campo-14`}>Área estimada (m²)</label>
+                  <DicaProposta assunto="a área estimada" texto="Deixe em branco para calcular pela quantidade e pelas dimensões dos módulos." />
+                </div>
                 <input id={`${idCampos}-campo-14`}
                   type="number"
                   min="0"
                   step="0.01"
                   value={entradaSolar.areaManualM2 || ''}
                   placeholder="Automático"
-                  title="Em branco, a área é calculada pela quantidade de módulos e pelas dimensões do módulo."
                   onChange={(e) => {
                     const v = Number(e.target.value);
                     setEntradaSolar(prev => ({ ...prev, areaManualM2: Number.isFinite(v) && v > 0 ? v : 0 }));
@@ -1279,59 +1287,35 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
               </div>
             </div>
 
-            {/* Calculated sizing banner - Compact KPI Strip */}
-            <div className="bg-gradient-to-r from-blue-50/80 to-slate-50 border border-blue-100 rounded-xl p-3 grid grid-cols-2 @min-[42rem]:grid-cols-3 @min-[56rem]:grid-cols-5 gap-4 text-left">
+            <dl className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg bg-slate-50 px-3 py-2.5 @min-[26rem]:grid-cols-3 @min-[39rem]:grid-cols-5">
               <div>
-                <span className="text-xs font-bold text-slate-600 uppercase tracking-wider block">POTÊNCIA</span>
-                <p className="text-base sm:text-lg font-black text-[#004276]">{potenciaKwpCalculada} kWp</p>
-                {/*
-                  A capacidade do inversor vem somada dos itens do kit e é o que
-                  decide se a proposta pode ser emitida. Impressa aqui ao lado da
-                  potência instalada, um cadastro em kW onde se esperava W salta
-                  à vista — antes só aparecia como um erro de oversizing sem
-                  origem visível, já na hora de gerar o PDF.
-                */}
-                <p
-                  className={`mt-0.5 text-xs font-normal ${inversorKwEfetivo > 0 && potenciaKwpCalculada > inversorKwEfetivo * (1 + entradaSolar.oversizingPct / 100) ? 'text-amber-700 font-semibold' : 'text-slate-500'}`}
-                  title="Soma da potência dos inversores do kit, mais o oversizing das premissas. Preencher o campo 'Potência nominal inversor' em Premissas substitui esta soma."
-                >
-                  Inversor: {inversorKwEfetivo > 0
-                    ? `${inversorKwEfetivo.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} kW${entradaSolar.oversizingPct > 0 ? ` +${entradaSolar.oversizingPct}%` : ''}`
-                    : 'não informado'}
-                </p>
+                <dt className="flex items-center gap-0.5 text-xs font-semibold text-slate-600">
+                  Potência
+                  <DicaProposta assunto="a potência do inversor" texto={
+                    inversorKwEfetivo > 0
+                      ? ['Inversor:', inversorKwEfetivo.toLocaleString('pt-BR', { maximumFractionDigits: 2 }), 'kW.', 'Oversizing permitido:', entradaSolar.oversizingPct + '%.'].join(' ')
+                      : 'O inversor ainda não foi informado. Adicione-o no kit ou informe sua potência em Parâmetros.'
+                  } />
+                </dt>
+                <dd className="font-bold tabular-nums text-[#004276]">{potenciaKwpCalculada} kWp</dd>
               </div>
-
               <div>
-                <span className="text-xs font-bold text-slate-600 uppercase tracking-wider block">Módulos</span>
-                <p className="text-base sm:text-lg font-black text-slate-800">{modulosQtdCalculada} un</p>
-                {calculoSolar.quantidadeCalculada > 0 && Number.isFinite(calculoSolar.quantidadeCalculada) && (
-                  <p
-                    className="mt-0.5 text-xs font-normal text-slate-500"
-                    title="Quantidade calculada com os parâmetros atuais, antes do arredondamento para cima. Quando há levantamento do telhado, o total instalado segue os módulos do layout."
-                  >
-                    Calculado: {calculoSolar.quantidadeCalculada.toLocaleString('pt-BR', { maximumFractionDigits: 4 })} un
-                  </p>
-                )}
+                <dt className="flex min-h-6 items-center text-xs font-semibold text-slate-600">Módulos</dt>
+                <dd className="font-bold tabular-nums text-slate-900">{modulosQtdCalculada} un</dd>
               </div>
-
               <div>
-                <span className="text-xs font-bold text-slate-600 uppercase tracking-wider block">Área estimada</span>
-                <p className="text-base sm:text-lg font-black text-slate-800">{areaEstimadaM2.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} m²</p>
-                {!preservarLegado && (entradaSolar.areaManualM2 ?? 0) > 0 && (
-                  <p className="mt-0.5 text-xs font-normal text-slate-500">Informada manualmente</p>
-                )}
+                <dt className="flex min-h-6 items-center text-xs font-semibold text-slate-600">Área estimada</dt>
+                <dd className="font-bold tabular-nums text-slate-900">{areaEstimadaM2.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} m²</dd>
               </div>
-
               <div>
-                <span className="text-xs font-bold text-slate-600 uppercase tracking-wider block">GERAÇÃO MÉDIA</span>
-                <p className="text-base sm:text-lg font-black text-slate-800">{geracaoMediaKwh.toLocaleString('pt-BR', { maximumFractionDigits: 0 })} kWh</p>
+                <dt className="flex min-h-6 items-center text-xs font-semibold text-slate-600">Geração média</dt>
+                <dd className="font-bold tabular-nums text-slate-900">{geracaoMediaKwh.toLocaleString('pt-BR', { maximumFractionDigits: 0 })} kWh</dd>
               </div>
-
               <div>
-                <span className="text-xs font-bold text-emerald-600 uppercase tracking-wider block">COBERTURA</span>
-                <p className="text-base sm:text-lg font-black text-emerald-700">{coberturaPct.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%</p>
+                <dt className="flex min-h-6 items-center text-xs font-semibold text-slate-600">Cobertura</dt>
+                <dd className="font-bold tabular-nums text-emerald-700">{coberturaPct.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%</dd>
               </div>
-            </div>
+            </dl>
 
             {/* Premissas & Configurações Avançadas */}
             <PropostaPremissas
@@ -1342,64 +1326,66 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
               confirmado={revisaoConfirmada}
               anterior={propostaExistente}
               onConfirmar={() => setRevisaoConfirmada(true)}
+              ativo={secaoVisivel === 2}
+              conta={(
+                <div className="space-y-3">
+                  <div>
+                    <h4 className="mb-1.5 text-sm font-semibold text-slate-800">
+                      Despesas fixas da conta (R$/mês)
+                    </h4>
+                    <div className="grid grid-cols-1 gap-2.5 @min-[24rem]:grid-cols-2 @min-[40rem]:grid-cols-3">
+                      <div>
+                        <label htmlFor={`${idCampos}-campo-15`} className="block text-xs font-semibold text-slate-500 mb-1">
+                          Iluminação pública hoje
+                        </label>
+                        <input id={`${idCampos}-campo-15`}
+                          type="number"
+                          step="0.01"
+                          value={iluminacaoPublicaSemSfcr}
+                          onChange={(e) => setIluminacaoPublicaSemSfcr(Number(e.target.value))}
+                          className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:outline-none focus:border-[#004276] transition"
+                        />
+                      </div>
+
+                      <div>
+                        <label htmlFor={`${idCampos}-campo-16`} className="block text-xs font-semibold text-slate-500 mb-1">
+                          Custo de disponibilidade
+                        </label>
+                        <input id={`${idCampos}-campo-16`}
+                          type="number"
+                          step="0.01"
+                          value={custoDisponibilidade}
+                          onChange={(e) => setCustoDisponibilidade(Number(e.target.value))}
+                          className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:outline-none focus:border-[#004276] transition"
+                        />
+                      </div>
+
+                      <div>
+                        <label htmlFor={`${idCampos}-campo-17`} className="block text-xs font-semibold text-slate-500 mb-1">
+                          Iluminação pública com sistema
+                        </label>
+                        <input id={`${idCampos}-campo-17`}
+                          type="number"
+                          step="0.01"
+                          value={iluminacaoPublicaComSfcr}
+                          onChange={(e) => setIluminacaoPublicaComSfcr(Number(e.target.value))}
+                          className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:outline-none focus:border-[#004276] transition"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <FioBPropostaCampos valor={entradaSolar.fioB} cobranca={calculoSolar.cobrancaFioB}
+                    onChange={fioB => {
+                      setEntradaSolar(prev => ({ ...prev, fioB }));
+                      if (legado) setRevisaoConfirmada(false);
+                    }} />
+                </div>
+              )}
             />
-
-            <FioBPropostaCampos valor={entradaSolar.fioB} cobranca={calculoSolar.cobrancaFioB}
-              onChange={fioB => {
-                setEntradaSolar(prev => ({ ...prev, fioB }));
-                if (legado) setRevisaoConfirmada(false);
-              }} />
-
-            {/* Despesas Fixas da Conta */}
-            <div>
-              <h4 className="text-xs font-bold uppercase text-slate-500 mb-1.5 tracking-wider">
-                Despesas fixas da conta (R$/mês)
-              </h4>
-              <div className="grid grid-cols-1 @min-[36rem]:grid-cols-3 gap-4">
-                <div>
-                  <label htmlFor={`${idCampos}-campo-15`} className="block text-xs font-semibold text-slate-500 mb-1">
-                    Iluminação pública hoje
-                  </label>
-                  <input id={`${idCampos}-campo-15`}
-                    type="number"
-                    step="0.01"
-                    value={iluminacaoPublicaSemSfcr}
-                    onChange={(e) => setIluminacaoPublicaSemSfcr(Number(e.target.value))}
-                    className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:outline-none focus:border-[#004276] transition"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor={`${idCampos}-campo-16`} className="block text-xs font-semibold text-slate-500 mb-1">
-                    Custo de disponibilidade
-                  </label>
-                  <input id={`${idCampos}-campo-16`}
-                    type="number"
-                    step="0.01"
-                    value={custoDisponibilidade}
-                    onChange={(e) => setCustoDisponibilidade(Number(e.target.value))}
-                    className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:outline-none focus:border-[#004276] transition"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor={`${idCampos}-campo-17`} className="block text-xs font-semibold text-slate-500 mb-1">
-                    Iluminação pública com sistema
-                  </label>
-                  <input id={`${idCampos}-campo-17`}
-                    type="number"
-                    step="0.01"
-                    value={iluminacaoPublicaComSfcr}
-                    onChange={(e) => setIluminacaoPublicaComSfcr(Number(e.target.value))}
-                    className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:outline-none focus:border-[#004276] transition"
-                  />
-                </div>
-              </div>
-            </div>
           </div>
 
           {/* Telhado por satélite */}
-          <div id="proposta-telhado" role="region" aria-labelledby="proposta-telhado-titulo" className={`proposta-secao bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs space-y-5 ${secaoVisivel === 2 ? '' : 'hidden md:block'}`}>
+          <div id="proposta-telhado" role="region" aria-labelledby="proposta-telhado-titulo" hidden={secaoVisivel !== 2} className="proposta-secao proposta-cartao space-y-3">
             <CabecalhoSecaoProposta id="proposta-telhado-titulo" titulo="Levantamento do telhado" descricao="Imagem de satélite, medição do telhado e distribuição dos módulos." icone={MapPin} acao={levantamentoTelhado && <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">{levantamentoTelhado.placas.length} módulos aplicados</span>} />
 
             {editando && dadosTelhado && (
@@ -1488,7 +1474,7 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
           </div>
 
           {/* Section 3: Kit de equipamentos e serviços */}
-          <div id="proposta-etapa-3" role="region" aria-labelledby="proposta-etapa-3-titulo" className={`proposta-secao proposta-campos bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs space-y-5 ${secaoVisivel === 3 ? '' : 'hidden md:block'}`}>
+          <div id="proposta-etapa-3" role="region" aria-labelledby="proposta-etapa-3-titulo" tabIndex={-1} hidden={secaoVisivel !== 3} className="proposta-secao proposta-campos proposta-cartao space-y-3">
             <CabecalhoSecaoProposta id="proposta-etapa-3-titulo" titulo="Equipamentos e serviços" descricao="Composição do sistema e valores incluídos no investimento." icone={Boxes} acao={<button type="button" onClick={() => { setAbaCatalogo(kits.length > 0 ? 'kit' : 'produto'); setIsAddItemOpen(true); }} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm font-bold text-[#004276] transition hover:bg-blue-100"><Plus className="h-4 w-4" aria-hidden="true" />Adicionar item</button>} />
 
             {/* Tabela do Kit */}
@@ -1639,7 +1625,7 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
           </div>
 
           {/* Section 4: Forma de pagamento */}
-          <div id="proposta-etapa-4" role="region" aria-labelledby="proposta-etapa-4-titulo" className={`proposta-secao proposta-campos bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs space-y-5 ${secaoVisivel === 4 ? '' : 'hidden md:block'}`}>
+          <div id="proposta-etapa-4" role="region" aria-labelledby="proposta-etapa-4-titulo" tabIndex={-1} hidden={secaoVisivel !== 4} className="proposta-secao proposta-campos proposta-cartao space-y-3">
             <CabecalhoSecaoProposta id="proposta-etapa-4-titulo" titulo="Modalidades de pagamento" descricao="Configure os valores e as condições que serão apresentados na proposta." icone={CreditCard} />
 
             {/* Segmented Selector */}
@@ -1891,7 +1877,7 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
           </div>
 
           {/* Section 5: Observações & Personalização do PDF */}
-          <div id="proposta-etapa-5" className={secaoVisivel === 5 ? '' : 'hidden md:block'}>
+          <div id="proposta-etapa-5" tabIndex={-1} role="region" aria-label="Documento da proposta" hidden={secaoVisivel !== 5} className="proposta-campos">
             <PropostaDocumentoCampos
               garantias={garantiasEquipamentos}
               onGarantiasChange={valor => {
@@ -1916,101 +1902,91 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
             />
           </div>
 
-          {/* Navegação Celular */}
-          <div className="md:hidden flex items-center gap-3 pt-2">
-            <button
-              type="button"
-              onClick={() => setSecaoVisivel((n) => Math.max(1, n - 1))}
-              disabled={secaoVisivel === 1}
-              className="flex-1 min-h-11 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs disabled:opacity-40"
-            >
-              Anterior
-            </button>
-            <button
-              type="button"
-              onClick={() => setSecaoVisivel((n) => Math.min(PASSOS.length, n + 1))}
-              disabled={secaoVisivel === PASSOS.length}
-              className="flex-1 min-h-11 py-2.5 rounded-xl bg-[#004276] text-white font-bold text-xs disabled:opacity-40"
-            >
-              Próximo
-            </button>
+          <div className="proposta-rodape-etapa">
+            {secaoVisivel > 1 && (
+              <button type="button" onClick={() => abrirEtapa(secaoVisivel - 1)} className="proposta-acao proposta-acao-secundaria">
+                <ChevronLeft className="size-4 shrink-0" aria-hidden="true" />
+                Voltar
+              </button>
+            )}
+            {secaoVisivel < PASSOS.length && (
+              <button type="button" onClick={() => abrirEtapa(secaoVisivel + 1)} className="proposta-acao proposta-acao-primaria ml-auto">
+                Próximo
+                <ChevronRight className="size-4 shrink-0" aria-hidden="true" />
+              </button>
+            )}
           </div>
         </div>
 
-        {/* RIGHT SIDEBAR (STICKY ON DESKTOP) */}
-        <div className="proposta-resumo proposta-campos min-w-0 space-y-4 self-start">
-          
-          {/* Card Dark Blue "RESUMO DA PROPOSTA" */}
-          <div className="bg-gradient-to-br from-[#004276] to-[#003159] text-white p-5 rounded-2xl shadow-md space-y-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-black text-[#FFD100] uppercase tracking-wider">
-                RESUMO DA PROPOSTA
-              </span>
-              <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-white/10 text-blue-100">
-                {coberturaPct.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}% cobertura
+        <aside aria-labelledby="proposta-resumo-titulo" className="proposta-resumo min-w-0 space-y-2.5">
+          <div className="rounded-xl bg-[#004276] p-4 text-white">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <h2 id="proposta-resumo-titulo" className="text-sm font-semibold">Resumo da proposta</h2>
+              <span className="rounded-md bg-white/10 px-2 py-0.5 text-xs font-semibold text-blue-100">
+                {coberturaPct.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}% de cobertura
               </span>
             </div>
 
-            <div>
-              <span className="text-xs text-blue-200 font-medium uppercase tracking-wider">INVESTIMENTO TOTAL</span>
-              <p className="break-words text-2xl sm:text-3xl font-black text-white mt-0.5">
+            <div className="my-3">
+              <span className="text-xs font-medium text-blue-100">Investimento total</span>
+              <p className="break-words text-2xl font-bold tabular-nums tracking-tight">
                 R$ {valorTotalInvestimento.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 text-xs border-t border-white/10 pt-3">
-              <div className="bg-white/5 p-2 rounded-lg">
+            <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs border-t border-white/20 pt-3">
+              <div className="min-w-0">
                 <span className="text-blue-200 text-xs block">Potência</span>
                 <span className="font-extrabold text-white text-sm">{potenciaKwpCalculada} kWp</span>
               </div>
-              <div className="bg-white/5 p-2 rounded-lg">
-                <span className="text-blue-200 text-xs block">Geração Média</span>
+              <div className="min-w-0">
+                <span className="text-blue-200 text-xs block">Geração média</span>
                 <span className="font-extrabold text-white text-sm">{geracaoMediaKwh.toLocaleString('pt-BR', { maximumFractionDigits: 0 })} kWh</span>
               </div>
-              <div className="bg-white/5 p-2 rounded-lg">
-                <span className="text-blue-200 text-xs block">Área Estimada</span>
+              <div className="min-w-0">
+                <span className="text-blue-200 text-xs block">Área estimada</span>
                 <span className="font-extrabold text-white text-sm">{areaEstimadaM2.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} m²</span>
               </div>
-              <div className="bg-white/5 p-2 rounded-lg">
+              <div className="min-w-0">
                 <span className="text-blue-200 text-xs block">Perdas</span>
                 <span className="font-extrabold text-white text-sm">{perdasPct}%</span>
               </div>
             </div>
 
             {!preservarLegado && !calculoSolar.completo && (
-              <p role="status" className="text-xs text-amber-300 font-semibold bg-amber-500/20 p-2 rounded-lg">
-                Pendente de preenchimento de parâmetros
+              <p role="status" className="mt-3 rounded-md bg-white/10 px-2 py-1.5 text-xs font-semibold text-amber-200">
+                Complete os dados de dimensionamento
               </p>
             )}
           </div>
 
           {/* Card "Economia estimada" */}
-          <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs space-y-3">
-            <h4 className="font-bold text-slate-900 text-xs sm:text-sm">Economia Estimada</h4>
+          <div className="proposta-cartao space-y-2.5">
+            <h3 className="text-sm font-bold text-slate-900">Economia estimada</h3>
 
             <div className="space-y-2 text-xs">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-500 font-medium">Após parcelas / mês</span>
-                <span className="font-extrabold text-emerald-600 text-sm">
+                <span className="text-right font-bold text-emerald-700">
                   {financiamentoPendente ? 'Aguardando simulação' : economiaMensal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                 </span>
               </div>
 
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-500 font-medium">Operacional / ano</span>
                 <span className="font-bold text-slate-800">
                   R$ {economiaAnual.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
               </div>
 
-              <div className="flex items-center justify-between pt-1.5 border-t border-slate-100">
+              <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
                 <span className="text-slate-500 font-medium">Saldo em 25 anos</span>
                 <span className="font-bold text-slate-800">
                   R$ {economia25Anos.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
               </div>
 
-              <div className="bg-emerald-50 border border-emerald-200 p-3 rounded-xl text-emerald-900 font-bold text-xs mt-2 flex flex-wrap gap-2 justify-between items-center">
+              <div className="bg-emerald-50 px-2.5 py-2 rounded-lg text-emerald-900 font-bold text-xs mt-2 flex flex-wrap gap-2 justify-between items-center">
                 <span className="text-xs">Payback operacional estimado</span>
                 <span className="bg-emerald-600 text-white px-2.5 py-0.5 rounded-full text-xs font-black">
                   {paybackAnos == null ? 'Sem retorno no período' : `${paybackAnos.toFixed(1)} anos`}
@@ -2019,34 +1995,16 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
             </div>
           </div>
 
-          {/* Card de Ações Rápidas no Sidebar */}
-          <div className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-xs space-y-2">
-            <button
-              onClick={handleSaveDraft}
-              disabled={salvamentoEmCurso}
-              className="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition flex items-center justify-center gap-1.5 disabled:opacity-50"
-            >
-              {salvamentoEmCurso ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5 text-slate-500" />}
-              <span>{editando ? 'Salvar alterações' : 'Salvar rascunho'}</span>
-            </button>
-            <button
-              onClick={handleGeneratePDF}
-              disabled={salvamentoEmCurso}
-              className="w-full py-2 bg-[#004276] hover:bg-[#003159] text-white font-bold rounded-xl text-xs shadow-xs transition flex items-center justify-center gap-1.5 disabled:opacity-50"
-            >
-              <FileText className="w-3.5 h-3.5" />
-              <span>Gerar proposta em PDF</span>
-            </button>
-          </div>
-
-          {/* Card "CONDIÇÕES COMERCIAIS" */}
-          <div className="bg-amber-50/70 border border-amber-200/80 p-3.5 rounded-2xl text-xs space-y-1 text-amber-900">
-            <h4 className="font-bold text-amber-950 uppercase tracking-wider text-xs">CONDIÇÕES COMERCIAIS</h4>
-            <p className="leading-relaxed text-amber-800">
+          <details className="proposta-condicoes rounded-xl border border-slate-200 bg-white px-3">
+            <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 rounded text-xs font-semibold text-slate-700">
+              Condições comerciais
+              <ChevronDown className="size-4 shrink-0" aria-hidden="true" />
+            </summary>
+            <p className="pb-3 text-xs leading-relaxed text-slate-600">
               Válida por {paramNum(config, 'proposta.validade_dias', 10)} dias · despacho em até 30 dias · instalação agendada após a entrega dos equipamentos · crédito sujeito a aprovação.
             </p>
-          </div>
-        </div>
+          </details>
+        </aside>
       </div>
 
       {/* Modal Add Catalog Kit / Product */}

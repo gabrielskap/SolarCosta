@@ -1,17 +1,122 @@
 /* Regras locais do editor: não alteram documentos impressos nem controles do mapa. */
+.proposta-orcamento {
+  container: proposta / inline-size;
+  max-width: 93rem;
+  margin-inline: auto;
+}
+
+.proposta-orcamento .proposta-cabecalho {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: .625rem 1rem;
+  padding-bottom: .875rem;
+}
+
+.proposta-orcamento .proposta-barra,
+.proposta-orcamento .proposta-cartao {
+  border: 1px solid #e2e8f0;
+  border-radius: .75rem;
+  background: #fff;
+}
+
+.proposta-orcamento .proposta-barra {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .375rem .75rem;
+  padding: .375rem;
+  box-shadow: 0 2px 8px #0f172a0a;
+}
+
+.proposta-orcamento .proposta-etapas,
+.proposta-orcamento .proposta-acoes,
+.proposta-orcamento .proposta-rodape-etapa {
+  display: flex;
+  align-items: center;
+  gap: .375rem;
+}
+
+.proposta-orcamento .proposta-etapas {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: .125rem;
+}
+
+.proposta-orcamento .proposta-acoes { margin-left: auto; }
+
+.proposta-orcamento .proposta-etapas button,
+.proposta-orcamento .proposta-acao {
+  display: inline-flex;
+  flex: none;
+  min-height: 2.25rem;
+  align-items: center;
+  justify-content: center;
+  gap: .375rem;
+  border: 1px solid transparent;
+  border-radius: .5rem;
+  padding: .375rem .625rem;
+  font-size: .8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.proposta-orcamento .proposta-etapas button { color: #475569; }
+.proposta-orcamento .proposta-etapas button:hover { background: #f1f5f9; }
+.proposta-orcamento .proposta-etapas button[aria-current] {
+  border-color: #bfdbfe;
+  background: #eaf4ff;
+  color: #004276;
+}
+.proposta-orcamento .proposta-etapas button:focus-visible { outline-offset: -2px; }
+.proposta-orcamento .proposta-acao-secundaria {
+  background: #fff;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+.proposta-orcamento .proposta-acao-secundaria:hover { background: #f8fafc; }
+.proposta-orcamento .proposta-acao-primaria { background: #004276; color: #fff; }
+.proposta-orcamento .proposta-acao-primaria:hover { background: #003159; }
+.proposta-orcamento .proposta-rodape-etapa .proposta-acao-secundaria {
+  border-color: #004276;
+  color: #004276;
+}
+.proposta-orcamento .proposta-rodape-etapa .proposta-acao-secundaria:hover { background: #eaf4ff; }
+.proposta-orcamento .proposta-acao:disabled { opacity: .55; cursor: wait; }
+
+.proposta-orcamento .proposta-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: .875rem;
+  margin-top: .75rem;
+}
+
+.proposta-orcamento .proposta-cartao { padding: .875rem; }
+.proposta-orcamento .proposta-condicoes[open] summary svg { transform: rotate(180deg); }
+.proposta-orcamento .proposta-condicoes summary:focus-visible {
+  outline: 2px solid #004276;
+  outline-offset: 2px;
+}
+
 .proposta-orcamento .proposta-secao {
   container-type: inline-size;
   min-width: 0;
-  scroll-margin-top: 1rem;
 }
 
 .proposta-orcamento .proposta-campos :is(input:not([type='checkbox']):not([type='radio']):not([type='range']), select, textarea) {
   min-width: 0;
-  min-height: 2.75rem;
+  min-height: 2.25rem;
   max-width: 100%;
-  padding: .625rem .75rem;
+  padding: .375rem .625rem;
   border: 1px solid #cbd5e1;
-  border-radius: .75rem;
+  border-radius: .5rem;
   background-color: #fff;
   color: #0f172a;
   font-size: .875rem;
@@ -32,7 +137,7 @@
   text-transform: none;
   color: #334155;
 }
-.proposta-orcamento .proposta-campos label.block { margin-bottom: .375rem; }
+.proposta-orcamento .proposta-campos label.block { margin-bottom: .25rem; }
 .proposta-orcamento .proposta-campos fieldset { min-width: 0; }
 .proposta-orcamento .proposta-campos legend { max-width: 100%; font-size: .875rem; line-height: 1.5; }
 .proposta-orcamento .proposta-campos :is(input, select, textarea):focus {
@@ -52,23 +157,87 @@
   outline: 2px solid #004276;
   outline-offset: 3px;
 }
-.proposta-orcamento .proposta-premissas > button:focus-visible {
-  outline-offset: -3px;
-  border-radius: .75rem;
+.proposta-orcamento .proposta-rotulo-dica {
+  display: flex;
+  align-items: center;
+  gap: .125rem;
+  margin-bottom: .25rem;
+}
+.proposta-orcamento .proposta-botao-icone.proposta-dica {
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+  flex: none;
+  border-radius: .375rem;
+  color: #004276;
+}
+.proposta-orcamento .proposta-dica:hover,
+.proposta-orcamento .proposta-dica:focus-visible { background: #eaf4ff; }
+.proposta-orcamento .proposta-dica-texto {
+  position: fixed;
+  inset: auto;
+  width: min(17rem, calc(100vw - 1rem));
+  margin: 0;
+  padding: .625rem .75rem;
+  border: 0;
+  border-radius: .5rem;
+  background: #0f2945;
+  color: #fff;
+  box-shadow: 0 4px 14px #0f172a30;
+  font-size: .8125rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.proposta-orcamento .proposta-abas-sistema {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .25rem;
+  border-radius: .625rem;
+  background: #f1f5f9;
+  padding: .25rem;
+}
+.proposta-orcamento .proposta-campos .proposta-abas-sistema button {
+  border: 1px solid transparent;
+  border-radius: .375rem;
+  padding: .25rem .1875rem;
+  color: #475569;
+  font-size: .75rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.proposta-orcamento .proposta-abas-sistema button:hover { background: #fff; }
+.proposta-orcamento .proposta-abas-sistema button[aria-current] {
+  border-color: #bfdbfe;
+  background: #fff;
+  color: #004276;
+}
+@container (min-width: 15rem) {
+  .proposta-orcamento .proposta-abas-sistema { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container (max-width: 18rem) {
+  .proposta-orcamento .proposta-modo {
+    display: grid;
+    width: 100%;
+    grid-template-columns: max-content 1fr;
+    justify-items: start;
+  }
+  .proposta-orcamento .proposta-modo select { grid-column: 1 / -1; }
+}
+@container (min-width: 42rem) {
+  .proposta-orcamento .proposta-abas-sistema { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
 .proposta-orcamento .proposta-campos button:not(.proposta-botao-icone) {
-  min-height: 2.75rem;
+  min-height: 2.25rem;
   font-size: .875rem;
 }
 .proposta-orcamento .proposta-botao-icone {
   display: inline-flex;
-  min-width: 2.75rem;
-  min-height: 2.75rem;
+  min-width: 2rem;
+  min-height: 2rem;
   align-items: center;
   justify-content: center;
   border-radius: .75rem;
 }
-.proposta-orcamento .proposta-campos :is(.proposta-campo-cep, #lead-vinculado) { padding-right: 3rem; }
+.proposta-orcamento .proposta-campos :is(.proposta-campo-cep, #lead-vinculado) { padding-right: 2.5rem; }
 .proposta-orcamento .proposta-campos .proposta-mes {
   padding-right: .25rem;
   padding-left: .25rem;
@@ -113,11 +282,36 @@
   .proposta-orcamento .proposta-tabela-kit td[data-label='Descrição']::before { display: block; margin-bottom: .375rem; }
 }
 
-@media (max-width: 767px) {
-  .proposta-orcamento .proposta-campos :is(input, select, textarea) { font-size: 1rem; }
+@container proposta (min-width: 58rem) {
+  .proposta-orcamento .proposta-layout {
+    grid-template-columns: minmax(0, 1fr) clamp(16rem, 26cqi, 19rem);
+  }
+  .proposta-orcamento .proposta-cartao { padding: 1rem; }
 }
-@media (min-width: 1280px) and (min-height: 900px) {
-  .proposta-orcamento .proposta-resumo { position: sticky; top: 1rem; }
+@container proposta (max-width: 34rem) {
+  .proposta-orcamento .proposta-etapas,
+  .proposta-orcamento .proposta-acoes { width: 100%; }
+  .proposta-orcamento .proposta-etapas { gap: .125rem; }
+  .proposta-orcamento .proposta-etapas button {
+    flex: 1 0 auto;
+    flex-direction: column;
+    gap: .125rem;
+    padding-inline: .1875rem;
+    font-size: .6875rem;
+  }
+  .proposta-orcamento .proposta-acoes button { flex: 1; }
+}
+@media (min-height: 680px) {
+  @container proposta (min-width: 58rem) {
+    .proposta-orcamento .proposta-resumo { position: sticky; top: 4.25rem; }
+  }
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .proposta-orcamento .proposta-campos :is(input, select, textarea) { font-size: 1rem; }
+  .proposta-orcamento .proposta-campos :is(input:not([type='checkbox']):not([type='radio']):not([type='range']), select, textarea),
+  .proposta-orcamento .proposta-campos button:not(.proposta-botao-icone),
+  .proposta-orcamento .proposta-etapas button,
+  .proposta-orcamento .proposta-acao { min-height: 2.75rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .proposta-orcamento :is(input, select, textarea, button) { transition: none; }
