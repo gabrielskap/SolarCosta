@@ -109,6 +109,9 @@
   container-type: inline-size;
   min-width: 0;
 }
+.proposta-orcamento .proposta-secao > header:has(.proposta-modo) > :first-child {
+  flex-basis: 14rem;
+}
 
 .proposta-orcamento .proposta-campos :is(input:not([type='checkbox']):not([type='radio']):not([type='range']), select, textarea) {
   min-width: 0;
@@ -274,7 +277,7 @@
 }
 
 @container proposta (min-width: 58rem) {
-  .proposta-orcamento .proposta-layout {
+  .proposta-orcamento .proposta-layout:not(.proposta-layout-telhado) {
     grid-template-columns: minmax(0, 1fr) clamp(16rem, 26cqi, 19rem);
   }
   .proposta-orcamento .proposta-cartao { padding: 1rem; }
@@ -291,6 +294,16 @@
     font-size: .6875rem;
   }
   .proposta-orcamento .proposta-acoes button { flex: 1; }
+}
+@container proposta (max-width: 21rem) {
+  .proposta-orcamento .proposta-etapas {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .proposta-orcamento .proposta-etapas button {
+    flex-direction: row;
+    gap: .25rem;
+  }
 }
 @media (min-height: 680px) {
   @container proposta (min-width: 58rem) {

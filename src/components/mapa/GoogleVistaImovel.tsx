@@ -40,7 +40,7 @@ export function GoogleVistaImovel({ chave, latitude, longitude, modo, onVoltar, 
       const vista = salva?.modo === modo ? salva : undefined;
       if (modo === 'satelite') {
         const mapa = new maps.Map(host, { center: vista ? {lat:vista.latitude,lng:vista.longitude} : centro, zoom: vista?.zoom ?? 20, mapTypeId: 'satellite', tilt: 0,
-          streetViewControl: false, mapTypeControl: false, fullscreenControl: false, gestureHandling: 'greedy', zoomControl: !somenteLeitura, rotateControl: !somenteLeitura, cameraControl: !somenteLeitura });
+          streetViewControl: false, mapTypeControl: false, fullscreenControl: false, gestureHandling: 'cooperative', zoomControl: !somenteLeitura, rotateControl: !somenteLeitura, cameraControl: !somenteLeitura });
         const listener = maps.event.addListenerOnce(mapa, 'tilesloaded', pronto);
         new maps.Marker({map:mapa,position:centro,title:'Ponto confirmado do imóvel'});
         setInstancia({mapa});

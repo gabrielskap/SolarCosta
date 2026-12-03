@@ -18,6 +18,7 @@ export function CanvasTelhado({largura,altura,resetKey,children,onPonto,expandid
   useEffect(()=>{
     const svg=ref.current;if(!svg||!onPonto)return;
     const roda=(e:WheelEvent)=>{
+      if (!e.ctrlKey && !e.metaKey) return;
       const matriz=svg.getScreenCTM();if(!matriz)return;
       e.preventDefault();
       const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(matriz.inverse());

@@ -7,6 +7,7 @@ import {pool} from '../server/src/db';
 import {emitirTokenAcesso} from '../server/src/auth/tokens';
 import {criarApp} from '../server/src/app';
 import {entradaSolarZerada,calcularProposta} from '../server/src/domain/propostaSolar';
+import {configOffGridPadrao} from '../server/src/domain/offGrid';
 import {paraProposta,deProposta} from '../src/services/mappers';
 import {obterOuCriarLink} from '../server/src/services/linksPublicos';
 import {financiamentoDaProposta} from '../server/src/domain/financiamento';
@@ -42,7 +43,15 @@ try {
   assert.equal((await api('PATCH',`/api/propostas/${id}/status`,{status:'enviada'})).status,422);
   const e={...entrada,anoInicial:2026,ucs:[{nome:'UC 1',meses:Array(12).fill(1000),adicionalKwh:0,disponibilidadeKwh:0}],hspMensal:Array(12).fill(5.2),moduloWp:710,perdasPct:24,larguraM:2,alturaM:1.1,inversorKw:14,oversizingPct:30,tarifa:1.19,taxaSem:33.73,disponibilidadeReais:99,taxaCom:33,investimento:22490};
   const completo={...corpo,tarifa_kwh:e.tarifa,modulo_wp:e.moduloWp,perdas_pct:e.perdasPct,iluminacao_publica_sem_sfcr:e.taxaSem,custo_disponibilidade:e.disponibilidadeReais,iluminacao_publica_com_sfcr:e.taxaCom,valor_total_ajustado:22490,itens:[{descricao:'Equipamentos teste',qtd:1,valor_unit:22490}],calculo_solar:{entradas:{...e,investimento:1,parcela:9999}}};
-  const salva=await api('PUT',`/api/propostas/${id}`,{...completo,economia_mensal:999999,potencia_kwp:999,garantias_equipamentos:garantias});
+  const { irradiacaoSolar, potenciaModuloWp, perdasSistema, ...parametrosOffGrid } = configOffGridPadrao;
+  const offGrid = {
+    equipamentos: [{id:'luz',nome:'Iluminação de emergência',potenciaW:100,quantidade:2,horasDia:5}],
+    config: parametrosOffGrid,
+  };
+  const salva=await api('PUT',`/api/propostas/${id}`,{
+    ...completo,economia_mensal:999999,potencia_kwp:999,garantias_equipamentos:garantias,
+    calculo_solar:{entradas:{...completo.calculo_solar.entradas,offGrid}},
+  });
   assert.equal(salva.status,200,JSON.stringify(salva.data));
   assert.equal(salva.data.proposta.calculo_solar.entradas.investimento,22490);
   assert.equal(salva.data.proposta.calculo_solar.entradas.parcela,0);
@@ -55,12 +64,20 @@ try {
   for (const invalida of [{...garantias,inversores:'a'.repeat(121)},{...garantias,modulosProduto:15},{campoIndevido:'10 anos'}])
     assert.equal((await api('PUT',`/api/propostas/${id}`,{...completo,garantias_equipamentos:invalida})).status,422);
   assert.deepEqual(reaberta.calculoSolar,salva.data.proposta.calculo_solar);
+  assert.deepEqual(reaberta.calculoSolar!.entradas.offGrid,offGrid);
+  assert.equal((await api('PUT',`/api/propostas/${id}`,{
+    ...completo,
+    calculo_solar:{entradas:{...e,offGrid:{...offGrid,equipamentos:[{...offGrid.equipamentos[0],horasDia:25}]}}},
+  })).status,422);
   assert.deepEqual((deProposta(reaberta).calculo_solar as any).entradas,reaberta.calculoSolar!.entradas);
   assert.equal((await api('PATCH',`/api/propostas/${id}/status`,{status:'enviada'})).status,200);
   const token=await obterOuCriarLink(c as any,'proposta',id,u.id);
   const publico=await fetch(`${base}/api/publico/documento/${encodeURIComponent(token)}`).then(r=>r.json());
   assert.deepEqual(paraProposta(publico.documento).garantiasEquipamentos,garantias);
-  assert.deepEqual(paraProposta(publico.documento).calculoSolar,reaberta.calculoSolar,'PDF público usa o mesmo snapshot do CRM.');
+  const calculoPublico = paraProposta(publico.documento).calculoSolar!;
+  assert.equal(calculoPublico.entradas.offGrid,undefined);
+  const { offGrid: dadosInternos, ...entradasPublicas } = reaberta.calculoSolar!.entradas;
+  assert.deepEqual(calculoPublico,{...reaberta.calculoSolar,entradas:entradasPublicas});
 
   // As perdas alteram a produção e a recomendação, sem redimensionar o orçamento.
   await query(`INSERT INTO "SolarCosta_TiposProduto" (codigo,label) VALUES ('modulo','Módulo'), ('inversor','Inversor')

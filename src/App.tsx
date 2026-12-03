@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, Suspense, lazy } from 'react';
-import { Routes, Route, Navigate, useNavigate, useParams, useSearchParams, useMatch } from 'react-router-dom';
+import { Routes, Route, Navigate, useNavigate, useLocation, useParams, useSearchParams, useMatch } from 'react-router-dom';
 import { Api, Auth, carregarTudo, type ConfigApp } from './services/api';
 import { aoExpirarSessao, ErroApi } from './services/http';
 import {
@@ -106,7 +106,7 @@ const LeadDetailRoute: React.FC<LeadDetailRouteProps> = ({ leads, onFetchDetalhe
   );
 };
 
-interface NovaPropostaRouteProps {
+interface EditorPropostaRouteProps {
   propostas: Proposta[];
   produtos: Produto[];
   kits: Kit[];
@@ -118,33 +118,14 @@ interface NovaPropostaRouteProps {
   showToast: (title: string, type: 'success' | 'error' | 'info', description?: string) => void;
 }
 
-/** Casca de rota: lê `?leadId=` (opcional, vindo do detalhe do lead) para pré-vincular a proposta. */
-const NovaPropostaRoute: React.FC<NovaPropostaRouteProps> = (props) => {
+// O mesmo editor atende a criação e a edição. A chave guardada no primeiro
+// salvamento mantém o desenho em andamento quando a URL passa a ter o ID.
+const EditorPropostaRoute: React.FC<EditorPropostaRouteProps> = (props) => {
+  const { propostaId } = useParams<{ propostaId: string }>();
   const [searchParams] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
-  return (
-    <ProposalCalculatorView
-      {...props}
-      currentLeadId={searchParams.get('leadId') || undefined}
-      onSaveProposal={async (proposta) => {
-        const salva = await props.onSaveProposal(proposta);
-        if (salva) navigate(`/sistema/propostas/${salva.id}/editar`, { replace: true });
-        return salva;
-      }}
-      onBack={() => navigate('/sistema/propostas')}
-    />
-  );
-};
-
-/**
- * Casca de rota: resolve `:propostaId` e devolve o rascunho ao formulário.
- *
- * A lista já vem completa (getPropostas busca o detalhe de cada proposta), então
- * não há segunda requisição aqui — o que o formulário precisa já está em memória.
- */
-const EditarPropostaRoute: React.FC<NovaPropostaRouteProps> = (props) => {
-  const { propostaId = '' } = useParams<{ propostaId: string }>();
-  const navigate = useNavigate();
+  const chaveEditor = propostaId ? (location.state?.chaveEditor ?? propostaId) : location.key;
   const proposta = props.propostas.find((p) => p.id === propostaId);
 
   /*
@@ -157,24 +138,29 @@ const EditarPropostaRoute: React.FC<NovaPropostaRouteProps> = (props) => {
    */
   const editavel = proposta && proposta.status !== 'aceita';
   useEffect(() => {
-    if (editavel || props.propostas.length === 0) return;
+    if (!propostaId || editavel || props.propostas.length === 0) return;
     if (proposta) {
       props.showToast('Proposta já aceita', 'info', 'Uma proposta aceita não pode mais ser alterada.');
     }
     navigate('/sistema/propostas', { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editavel, props.propostas.length]);
+  }, [propostaId, editavel, props.propostas.length]);
 
-  if (!proposta || !editavel) return null;
+  if (propostaId && !editavel) return null;
 
   return (
     <ProposalCalculatorView
       {...props}
-      // Amarra o estado do formulário à proposta: ele lê `propostaExistente`
-      // só na montagem, então trocar de rascunho sem remontar deixaria os
-      // campos do anterior na tela. Salvar não remonta — o id não muda.
-      key={proposta.id}
+      key={chaveEditor}
       propostaExistente={proposta}
+      currentLeadId={propostaId ? undefined : searchParams.get('leadId') || undefined}
+      onSaveProposal={async propostaAtual => {
+        const salva = await props.onSaveProposal(propostaAtual);
+        if (salva && !propostaId) {
+          navigate('/sistema/propostas/' + salva.id + '/editar', { replace: true, state: { chaveEditor } });
+        }
+        return salva;
+      }}
       onBack={() => navigate('/sistema/propostas')}
     />
   );
@@ -1013,7 +999,7 @@ export default function App() {
                 <Route
                   path="propostas/nova"
                   element={
-                    <NovaPropostaRoute
+                    <EditorPropostaRoute
                       propostas={propostas}
                       produtos={produtos}
                       kits={kits}
@@ -1030,7 +1016,7 @@ export default function App() {
                 <Route
                   path="propostas/:propostaId/editar"
                   element={
-                    <EditarPropostaRoute
+                    <EditorPropostaRoute
                       propostas={propostas}
                       produtos={produtos}
                       kits={kits}

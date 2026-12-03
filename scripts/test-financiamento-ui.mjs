@@ -22,7 +22,22 @@ const bundle = await build({
     import {http} from './src/services/http';
     import {calcularProposta,entradaSolarZerada} from './server/src/domain/propostaSolar';
     Api.getUsuarios=async()=>[];
-    http.get=async()=>({placas:[]});
+    const simulacaoOffGrid={id:'f6276779-fa61-4631-8677-4e69c6fb51fe',titulo:'Backup da oficina',leadId:null,atualizadoEm:'2026-12-03'};
+    http.get=async url=>{
+      if(url==='/api/aparelhos') return {aparelhos:[{id:'luz-qa',ambiente:'Garagem',nome:'Iluminação de emergência',potenciaW:100}]};
+      if(url==='/api/off-grid') return {simulacoes:[simulacaoOffGrid]};
+      if(url==='/api/off-grid/'+simulacaoOffGrid.id) return {simulacao:{...simulacaoOffGrid,dados:{
+        equipamentos:[{id:'roteador-qa',nome:'Roteador da oficina',potenciaW:20,quantidade:1,horasDia:10}],
+        config:{eficienciaInversor:96,profundidadeDescarga:80,eficienciaCarga:95,tensaoBateria:48,
+          capacidadeBateriaAh:100,irradiacaoSolar:4.2,potenciaModuloWp:610,perdasSistema:20,fatorDias:1},
+      }}};
+      return {placas:[]};
+    };
+    http.post=async (url,dados)=>{
+      if(url!=='/api/off-grid') throw new Error('Rota de teste inesperada: '+url);
+      window.cadastroOffGrid=dados;
+      return {simulacao:{...simulacaoOffGrid,titulo:dados.titulo,dados}};
+    };
     const e={...entradaSolarZerada(),anoInicial:2026,ucs:[{nome:'UC 1',meses:Array(12).fill(1000),adicionalKwh:0,disponibilidadeKwh:0}],
       hspMensal:Array(12).fill(5.2),moduloWp:710,perdasPct:24,larguraM:2,alturaM:1.1,inversorKw:14,oversizingPct:30,
       tarifa:1.19,taxaSem:33.73,disponibilidadeReais:99,taxaCom:33,investimento:15990,parcela:647.66,parcelas:36};
@@ -173,7 +188,7 @@ try {
   const preencherRotulo=async(rotulo,valor)=>{
     await page.$$eval('label',(labels,{rotulo,valor})=>{
       const label=labels.find(l=>l.textContent.trim()===rotulo);
-      const el=document.getElementById(label.htmlFor);
+      const el=label.control;
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,String(valor));
       el.dispatchEvent(new Event('input',{bubbles:true}));
     },{rotulo,valor});
@@ -241,6 +256,98 @@ try {
   assert.equal((await resumoSistema())[1],'12 un');
   assert.equal((await resumoSistema())[4],'809 kWh');
 
+  // Off-grid: preencher, conferir o gráfico, aplicar às premissas e reabrir.
+  await render('formulario',previsaoSalva);
+  await abrirEtapa(2);
+  const abasSistema = '[aria-label="Premissas do dimensionamento"] button';
+  assert.deepEqual(await page.$eval(abasSistema,el=>[el.textContent,el.getAttribute('aria-current')]),['Off-grid','true']);
+  assert.doesNotMatch(await texto(),/Cargas Críticas|Parâmetros Técnicos/);
+  await clicar('Cadastrar novo');
+  assert.equal(await page.$$eval('[aria-label="Grade de equipamentos"] input',els=>els.length),0);
+  await clicar('Adicionar equipamento');
+  await page.waitForSelector('dialog[open]');
+  await clicar('Adicionar manualmente');
+  assert.match(await texto(),/Informe o nome do equipamento 1/);
+  await page.$eval('[aria-label="Remover equipamento 1"]',el=>el.click());
+  await clicar('Adicionar equipamento');
+  await page.waitForSelector('dialog[open] [role="option"]');
+  await preencher('Buscar aparelho no catálogo','iluminacao');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('dialog[open]',{hidden:true});
+  assert.equal(await page.$eval('[aria-label="Equipamento 1"]',el=>el.value),'Iluminação de emergência');
+  assert.equal(await campo('Potência (W) do equipamento 1'),100);
+  assert.equal(await campo('Tensão (V) do equipamento 1'),220);
+  assert.match(await texto(),/preencha Potência \(W\), Quantidade e Horas de uso por dia/);
+  await page.setViewport({width:390,height:844,deviceScaleFactor:1});
+  assert.equal(await page.$eval('[aria-label="Horas de uso por dia do equipamento 1"]',el=>{
+    const campo=el.getBoundingClientRect();
+    const grade=el.closest('[aria-label="Grade de equipamentos"]').getBoundingClientRect();
+    return campo.width>0 && campo.left>=grade.left && campo.right<=grade.right;
+  }),true);
+  await page.setViewport({width:1440,height:1080,deviceScaleFactor:1});
+  await preencher('Quantidade do equipamento 1',2);
+  await preencher('Horas de uso por dia do equipamento 1',5);
+  await page.waitForSelector('.proposta-resumo .recharts-pie-sector');
+  assert.match(await texto(),/Total: 1\.000 Wh\/dia/);
+  assert.equal(await page.$eval('input[id$="-campo-9"]',el=>Number(el.value)),1000);
+  await clicar('Aplicar às premissas da proposta');
+  assert.equal(await page.$eval('input[id$="-campo-9"]',el=>Number(el.value)),30);
+  assert.equal(await page.$eval('input[id$="-campo-11"]',el=>Number(el.value)),5.2);
+  assert.equal(await page.$eval('input[id$="-campo-12"]',el=>Number(el.value)),40);
+  assert.equal(await page.$eval('input[id$="-campo-13"]',el=>Number(el.value)),710);
+  await preencherRotulo('HSP média (h/dia)',0.5);
+  assert.match(await texto(),/Módulos Solares 5 placas/i);
+  await preencherRotulo('HSP média (h/dia)',5.2);
+  assert.equal((await resumoSistema())[1],'12 un');
+  await page.evaluate(() => {
+    const resumo=[...document.querySelectorAll('summary')].find(e=>e.textContent.includes('Cadastrar no catálogo off-grid'));
+    resumo.click();
+  });
+  await preencherRotulo('Título do dimensionamento','Novo backup');
+  await clicar('Salvar no catálogo');
+  await page.waitForFunction(()=>window.cadastroOffGrid?.titulo==='Novo backup' && document.body.innerText.includes('Novo backup'));
+  assert.equal(await page.evaluate(()=>window.cadastroOffGrid.config.potenciaModuloWp),710);
+  const rolagemAntesDeSalvar = await page.evaluate(()=>{
+    window.scrollTo({top:250,behavior:'instant'});
+    return window.scrollY;
+  });
+  await clicar('Salvar alterações');
+  await page.waitForFunction(()=>window.salva?.calculoSolar.entradas.offGrid?.equipamentos.length===1);
+  assert.equal(await page.evaluate(()=>window.scrollY),rolagemAntesDeSalvar);
+  assert.equal(await page.$eval('[aria-current="step"]',el=>el.textContent.trim()),'Sistema');
+  assert.equal(await page.$eval(abasSistema+'[aria-current="true"]',el=>el.textContent.trim()),'Off-grid');
+  const propostaOffGrid = await page.evaluate(()=>window.salva);
+  assert.deepEqual(propostaOffGrid.calculoSolar.entradas.ucs[0].meses,Array(12).fill(30));
+  assert.equal(propostaOffGrid.calculoSolar.entradas.offGrid.config.potenciaModuloWp,undefined);
+  await render('formulario',propostaOffGrid);
+  await abrirEtapa(2);
+  assert.equal(await page.$eval('[aria-label="Equipamento 1"]',el=>el.value),'Iluminação de emergência');
+  await clicar('Consumo mensal');
+  await clicar('Off-grid');
+  await page.$eval('[aria-label="Remover equipamento 1"]',el=>el.click());
+  assert.match(await texto(),/Nenhum equipamento adicionado/);
+  assert.equal(await page.$('.proposta-resumo .recharts-pie-sector'),null);
+  await clicar('Trocar dimensionamento');
+  await clicar('Selecionar cadastrado');
+  await page.waitForSelector('[aria-label="Dimensionamento off-grid cadastrado"]');
+  await page.select('[aria-label="Dimensionamento off-grid cadastrado"]','f6276779-fa61-4631-8677-4e69c6fb51fe');
+  await clicar('Usar dimensionamento');
+  await page.waitForSelector('[aria-label="Equipamento 1"]');
+  assert.equal(await page.$eval('[aria-label="Equipamento 1"]',el=>el.value),'Roteador da oficina');
+  assert.equal(await campo('Tensão (V) do equipamento 1'),220);
+  assert.equal(await page.$eval('input[id$="-campo-11"]',el=>Number(el.value)),4.2);
+  assert.equal(await page.$eval('input[id$="-campo-12"]',el=>Number(el.value)),20);
+  assert.equal(await page.$eval('input[id$="-campo-13"]',el=>Number(el.value)),610);
+  assert.equal(await page.$eval('input[id$="-campo-9"]',el=>Number(el.value)),30);
+  await clicar('Aplicar às premissas da proposta');
+  assert.equal(await page.$eval('input[id$="-campo-9"]',el=>Number(el.value)),6);
+  await preencher('Equipamento 1','');
+  await abrirEtapa(4);
+  await clicar('Salvar alterações');
+  assert.match(await page.evaluate(()=>window.toast[2]),/Informe o nome do equipamento 1/);
+  assert.equal(await page.$eval('[aria-current="step"]',el=>el.textContent.trim()),'Pagamento');
+
   // Formatar a exibição sem reduzir a precisão dos dados enviados ao cálculo.
   await render('formulario',{hsp:5.200000000000001,consumoKwh:1000.12345,tarifaKwh:1.234567,perdasPct:23.45678});
   await abrirEtapa(2);
@@ -265,7 +372,10 @@ try {
   assert.match(await texto(),/Calculado por: Equipamentos instalados Demanda de consumo/);
   assert.equal(await page.$eval(modoCalculo,el=>{
     const header=el.closest('header');
-    return Math.abs(el.getBoundingClientRect().right-header.getBoundingClientRect().right)<2;
+    const titulo=header.querySelector('h2').getBoundingClientRect();
+    const controle=el.getBoundingClientRect();
+    return Math.abs(controle.right-header.getBoundingClientRect().right)<2 &&
+      Math.abs(controle.top+controle.height/2-titulo.top-titulo.height/2)<2;
   }),true,'modo alinhado à direita no cabeçalho');
   assert.equal(await page.$eval(modoCalculo,el=>el.getAttribute('aria-checked')),'true');
   await page.focus(modoCalculo);

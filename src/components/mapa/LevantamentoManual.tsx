@@ -73,8 +73,8 @@ export function novoLevantamento(potenciaWp:number):LevantamentoTelhado {
   return {versao:1,origem:'manual',larguraM:30,alturaM:20,norte:0,tipologia:'Não informado',escalaConfirmada:false,aguas:[],obstaculos:[],modulo:{modelo:'Informado manualmente',larguraM:1.3,alturaM:2.38,potenciaWp},espacamentoM:0.03,recuoM:0.3,placas:[]};
 }
 
-export function LevantamentoManual({valor,potenciaWp,hsp,perdasPct,alvo,onAplicar,onCancelar,enderecoBusca='',coordenadaInicial,googleAtivo=true,chaveMaps,onSalvarVista,salvandoVista=false,leadId,propostaId,podeAnexarCaptura=false}:{
-  valor?:LevantamentoTelhado;potenciaWp:number;hsp:number;perdasPct:number;alvo:number;onAplicar:(l:LevantamentoTelhado)=>void;onCancelar:()=>void;enderecoBusca?:string;coordenadaInicial?:{latitude:number;longitude:number};googleAtivo?:boolean;chaveMaps?:string|null;onSalvarVista?:(l:LevantamentoTelhado,manterAberto?:boolean)=>void;salvandoVista?:boolean;leadId?:string;propostaId?:string;podeAnexarCaptura?:boolean;
+export function LevantamentoManual({valor,potenciaWp,hsp,perdasPct,alvo,onAplicar,enderecoBusca='',coordenadaInicial,googleAtivo=true,chaveMaps,onSalvarVista,salvandoVista=false,leadId,propostaId,podeAnexarCaptura=false}:{
+  valor?:LevantamentoTelhado;potenciaWp:number;hsp:number;perdasPct:number;alvo:number;onAplicar:(l:LevantamentoTelhado)=>void;enderecoBusca?:string;coordenadaInicial?:{latitude:number;longitude:number};googleAtivo?:boolean;chaveMaps?:string|null;onSalvarVista?:(l:LevantamentoTelhado)=>void;salvandoVista?:boolean;leadId?:string;propostaId?:string;podeAnexarCaptura?:boolean;
 }) {
   const [d,setD]=useState<LevantamentoTelhado>(()=>structuredClone(valor??novoLevantamento(potenciaWp)));
   const areaMapa=useRef<HTMLDivElement>(null);
@@ -87,9 +87,12 @@ export function LevantamentoManual({valor,potenciaWp,hsp,perdasPct,alvo,onAplica
   const [erroCatalogo,setErroCatalogo]=useState('');
   const [carregandoCatalogo,setCarregandoCatalogo]=useState(true);
   useEffect(()=>{let ativo=true;listarPlacas().then(p=>{if(ativo)setCatalogo(p);}).catch(e=>{if(ativo)setErroCatalogo(e instanceof Error?e.message:'Falha ao carregar placas.');}).finally(()=>{if(ativo)setCarregandoCatalogo(false);});return()=>{ativo=false;};},[]);
-  const [consulta,setConsulta]=useState(valor?.localizacao?.endereco||enderecoBusca);
-  const [latBusca,setLatBusca]=useState(String(valor?.localizacao?.latitude??coordenadaInicial?.latitude??''));
-  const [lngBusca,setLngBusca]=useState(String(valor?.localizacao?.longitude??coordenadaInicial?.longitude??''));
+  const [consultaEditada,setConsulta]=useState<string>();
+  const [latitudeEditada,setLatBusca]=useState<string>();
+  const [longitudeEditada,setLngBusca]=useState<string>();
+  const consulta = consultaEditada ?? (valor?.localizacao?.endereco || enderecoBusca);
+  const latBusca = latitudeEditada ?? String(valor?.localizacao?.latitude ?? coordenadaInicial?.latitude ?? '');
+  const lngBusca = longitudeEditada ?? String(valor?.localizacao?.longitude ?? coordenadaInicial?.longitude ?? '');
   const [zoomBusca,setZoomBusca]=useState(valor?.satelite?.zoom??20);
   const [imagemSatelite,setImagemSatelite]=useState<string>();
   const [confirmarTroca,setConfirmarTroca]=useState(false);
@@ -107,7 +110,8 @@ export function LevantamentoManual({valor,potenciaWp,hsp,perdasPct,alvo,onAplica
   const [rascunho,setRascunho]=useState<PontoLocal[]>([]);
   const [erro,setErro]=useState('');
   const [paisagem,setPaisagem]=useState(false);
-  const [qtd,setQtd]=useState(alvo||20);
+  const [qtdEditada,setQtd]=useState<number>();
+  const qtd = qtdEditada ?? (alvo || 20);
   const [distancia,setDistancia]=useState(10);
   const [carregando,setCarregando]=useState(false);
   const [historico,setHistorico]=useState<LevantamentoTelhado[]>([]);
@@ -235,48 +239,44 @@ export function LevantamentoManual({valor,potenciaWp,hsp,perdasPct,alvo,onAplica
     if(ferramenta==='calibrar')setRascunho(r=>r.length>=2?[p]:[...r,p]);
   };
   const instrucao=ferramenta==='navegar'?'Arraste para mover ou clique em uma água para selecioná-la.':ferramenta==='placa'?'Clique dentro de uma água para inserir um módulo.':ferramenta==='calibrar'?'Marque dois pontos de uma distância conhecida.':ferramenta==='remover'?'Clique na placa que deseja remover.':ferramenta==='mover'?(placaSelecionada?'Clique no novo local da placa selecionada, ou nela de novo para desmarcar.':'Clique na placa que deseja mover.'):'Marque os vértices; feche pelo primeiro ponto verde ou pelo botão Concluir.';
-  return <div className="fixed inset-0 z-[70] bg-slate-950/70 md:p-2" role="dialog" aria-modal="true" aria-label="Levantamento do telhado" onKeyDown={e=>{if(e.key==='Escape')onCancelar();}}>
-    <div className="bg-white md:rounded-xl w-full h-[100dvh] md:h-[calc(100dvh-16px)] flex flex-col overflow-hidden">
-      <header className="shrink-0 flex items-center justify-between gap-3 px-4 py-2 border-b">
-        <div><h2 className="font-bold text-lg text-slate-900">Levantamento do telhado</h2></div>
-        <button type="button" onClick={onCancelar} className="rounded-lg border px-3 py-2 text-sm">Fechar</button>
-      </header>
+  return (
+    <div className="@container min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white">
       <div className="shrink-0 flex flex-wrap items-end gap-2 px-3 py-2 border-b bg-slate-50">
-        <label className="flex-1 min-w-40 text-xs">Endereço do imóvel<input className={campo} value={consulta} maxLength={300} onChange={e=>{setConsulta(e.target.value);setConfirmarTroca(false);}} placeholder="Rua, número, bairro, cidade e UF"/></label>
+        <label className="w-full text-xs @min-[34rem]:w-auto @min-[34rem]:min-w-40 @min-[34rem]:flex-1">Endereço do imóvel<input className={campo} value={consulta} maxLength={300} onChange={e=>{setConsulta(e.target.value);setConfirmarTroca(false);}} placeholder="Rua, número, bairro, cidade e UF"/></label>
         <label className="text-xs">Enquadramento<select className={campo} value={zoomBusca} onChange={e=>{setZoomBusca(Number(e.target.value));setConfirmarTroca(false);}}><option value={18}>Amplo</option><option value={19}>Intermediário</option><option value={20}>Detalhado</option></select></label>
         <button type="button" disabled={carregando} className="rounded-lg bg-[#004276] px-4 py-2 text-sm font-bold text-white disabled:opacity-50 hover:bg-[#003159]" onClick={()=>void buscarSatelite()}>{carregando?'Carregando…':'Localizar imóvel'}</button>
       </div>
-      <div className="flex-1 min-h-0 grid grid-rows-[minmax(180px,1fr)_minmax(0,30dvh)] md:grid-rows-1 md:grid-cols-[minmax(0,1fr)_272px]">
-        <main className="min-h-0 min-w-0 flex flex-col gap-2 p-2 bg-slate-50">
-          <div ref={areaMapa} data-captura-raiz className="flex-1 min-h-0 relative isolate">
-          <div className="absolute inset-x-2 top-2 z-20 flex flex-wrap gap-1.5 items-center pointer-events-none">
-          <div className="pointer-events-auto flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white/95 p-1 shadow-lg" aria-label="Visualização do imóvel">
+      <div className="grid min-w-0 @min-[48rem]:grid-cols-[minmax(0,1fr)_17rem]">
+        <div className="flex min-w-0 flex-col gap-2 bg-slate-50 p-2">
+          <div className="flex flex-wrap items-center gap-1.5" aria-label="Controles do levantamento">
+          <div className="flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-white p-1" aria-label="Visualização do imóvel">
             {(['2d','satelite','3d'] as const).map(v=><button type="button" key={v} aria-pressed={vista===v} disabled={v!=='2d'&&!localVista} onClick={()=>setVista(v)} className={`px-3 py-1.5 rounded-lg text-xs font-bold disabled:opacity-40 ${vista===v?'bg-sky-800 text-white':'bg-white border text-slate-700'}`}>{({'2d':'2D',satelite:'Satélite','3d':'3D'})[v]}</button>)}
-            {!localVista&&<span className="text-xs text-slate-500">Localize o imóvel para abrir os mapas Google.</span>}
+            {!localVista&&<span className="px-1 text-xs text-slate-500">Localize o imóvel para ativar Satélite e 3D.</span>}
           </div>
-          <div className="pointer-events-auto flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white/95 p-1 shadow-lg" aria-label="Ferramentas do mapa">
+          <div className="flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-white p-1" aria-label="Ferramentas do mapa">
             {(['navegar','agua','obstaculo','placa','mover','remover','calibrar'] as const).map(t=><button type="button" key={t} title={nomesFerramenta[t]} aria-label={nomesFerramenta[t]} aria-pressed={ferramenta===t} onClick={()=>{setFerramenta(t);setRevisaoFerramenta(v=>v+1);setRascunho([]);setPlacaSelecionada('');if(t==='placa')setAba('modulos');}} className={`px-2 py-1.5 rounded-lg text-xs font-bold ${ferramenta===t?'bg-sky-800 text-white':'bg-white border text-slate-700'}`}>{React.createElement(iconesFerramenta[t],{size:16,'aria-hidden':true})}</button>)}
             {(ferramenta==='agua'||ferramenta==='obstaculo')&&<button type="button" className="border rounded-lg px-2 py-1.5 text-xs bg-white disabled:opacity-40" title="Concluir contorno" aria-label="Concluir contorno" onClick={fecharPoligono} disabled={rascunho.length<3}><Check size={16} aria-hidden="true"/></button>}
             <button type="button" className="border rounded-lg px-2 py-1.5 text-xs bg-white disabled:opacity-40" title="Desfazer" aria-label="Desfazer" disabled={!historico.length&&!rascunho.length} onClick={()=>{if(rascunho.length){setRascunho(r=>r.slice(0,-1));return;}const anterior=historico[historico.length-1];if(JSON.stringify(anterior.satelite)!==JSON.stringify(d.satelite)){setImagemSatelite(undefined);if(imagemAtual.current){URL.revokeObjectURL(imagemAtual.current);imagemAtual.current=undefined;}setLatBusca(String(anterior.localizacao?.latitude??''));setLngBusca(String(anterior.localizacao?.longitude??''));setConsulta(anterior.localizacao?.endereco??'');}setD(anterior);setHistorico(h=>h.slice(0,-1));setRascunho([]);}}><Undo2 size={16} aria-hidden="true"/></button>
             <button type="button" title="Luz solar" aria-label="Luz solar" aria-pressed={solAberto} className={`border rounded-lg px-2 py-1.5 text-xs font-bold ${solAberto?'bg-amber-200':'bg-white'}`} onClick={()=>setSolAberto(v=>!v)}><Sun size={16} aria-hidden="true"/></button>
           </div>
           </div>
+          <div ref={areaMapa} data-captura-raiz className="relative isolate h-[clamp(18rem,50dvh,32rem)]">
             <div hidden={vista!=='2d'} className="h-full">
             <FiguraLevantamento carregarImagem={vista==='2d'} centroGoogle={analise?.chave===chaveSolar?analise.telhado?.centro:undefined} expandido interacao={`${ferramenta}-${revisaoFerramenta}`} dados={d} placaSelecionada={ferramenta==='mover'?placaSelecionada:undefined} imagemUrl={d.satelite?imagemSatelite:undefined} rascunho={rascunho} onPonto={pontoNoMapa} onFecharContorno={ferramenta==='agua'||ferramenta==='obstaculo'?fecharPoligono:undefined} onRemover={ferramenta==='remover'?id=>atualizar({placas:d.placas.filter(p=>p.id!==id)},false):undefined}/>
             </div>
             {vista!=='2d'&&localVista&&<GoogleVistaImovel key={revisaoLocal+vista+localVista.latitude+','+localVista.longitude} chave={chaveMaps} latitude={localVista.latitude} longitude={localVista.longitude} modo={vista} onVoltar={()=>setVista('2d')} edicao={{dados:d,rascunho,ferramenta,aguaSelecionada:agua?.id,placaSelecionada:ferramenta==='mover'?placaSelecionada:undefined,onSelecionarAgua:id=>{setAguaSelecionada(id);setAba('telhado');},onPonto:pontoNoMapa,onRemover:id=>atualizar({placas:d.placas.filter(p=>p.id!==id)},false),onFechar:fecharPoligono,onAviso:setErro,onCamera:vistaGoogle=>setD(atual=>JSON.stringify(atual.vistaGoogle)===JSON.stringify(vistaGoogle)?atual:({...atual,localizacao:atual.localizacao??{latitude:localVista.latitude,longitude:localVista.longitude},vistaGoogle}))}} onSelecionarLocal={v=>void selecionarLocalGoogle(v)} salvando={salvandoVista||carregando} onSalvarVista={vistaGoogle=>{if(rascunho.length){setErro('Conclua o contorno antes de salvar a vista.');return;}if((d.aguas.length||d.obstaculos.length)&&!d.escalaConfirmada){setErro('Confirme a escala antes de salvar o desenho.');return;}(onSalvarVista??onAplicar)({...d,vistaGoogle});}}/>}
             {solAberto&&<div className="absolute bottom-2 right-2 z-10 w-[min(300px,calc(100%-16px))] max-h-[calc(100%-56px)] overflow-auto shadow-xl rounded-xl"><SimulacaoSolar compact dados={d} onChange={patch=>{setD(atual=>({...atual,...patch}));setConfirmarTroca(false);}}/></div>}
           </div>
-          <CapturarMapa alvo={areaMapa} leadId={leadId} propostaId={propostaId} modo={vista} podeAnexar={podeAnexarCaptura} dados={d} rascunho={!!rascunho.length} onSalva={capturado=>{setD(capturado);if(onSalvarVista)onSalvarVista(capturado,true);else onAplicar(capturado);}}/>
+          <CapturarMapa alvo={areaMapa} leadId={leadId} propostaId={propostaId} modo={vista} podeAnexar={podeAnexarCaptura} dados={d} rascunho={!!rascunho.length} onSalva={capturado=>{setD(capturado);if(onSalvarVista)onSalvarVista(capturado);else onAplicar(capturado);}}/>
           <div className="shrink-0 flex flex-wrap gap-2 items-center text-xs text-slate-600">
             <p className="flex-1 min-w-40">{instrucao}</p>
             {rascunho.length>0&&<><span>{rascunho.length} pontos · {areaRascunho.toFixed(2)} m² em desenho</span></>}
             {ferramenta==='calibrar'&&<><label>Distância (m)<input type="number" min={0.1} step={0.1} className="border rounded w-20 px-1" value={distancia} onChange={e=>{if(e.target.valueAsNumber>0)setDistancia(e.target.valueAsNumber);}}/></label><button type="button" className="bg-sky-100 rounded px-2 py-1 disabled:opacity-40" disabled={rascunho.length!==2} onClick={calibrar}>Aplicar escala</button></>}
           </div>
-        </main>
-        <aside className="min-h-0 flex flex-col border-t md:border-t-0 md:border-l bg-white">
+        </div>
+        <aside className="flex min-w-0 flex-col border-t bg-white @min-[48rem]:border-l @min-[48rem]:border-t-0">
           <div className="shrink-0 grid grid-cols-4 text-xs border-b" role="tablist" aria-label="Ajustes do levantamento">{(['telhado','modulos','imagem','dados'] as const).map(t=><button type="button" key={t} role="tab" aria-selected={aba===t} onClick={()=>setAba(t)} className={`px-1 py-3 font-bold ${aba===t?'text-[#004276] bg-sky-50 border-b-2 border-[#004276]':'text-slate-500'}`}>{({telhado:'Telhado',modulos:'Placas',imagem:'Imagem',dados:'Dados'})[t]}</button>)}</div>
-          <div className="flex-1 min-h-0 overflow-auto p-3 space-y-3 text-sm" role="tabpanel">
+          <div className="min-w-0 space-y-3 p-3 text-sm @min-[48rem]:max-h-[34rem] @min-[48rem]:overflow-auto" role="tabpanel">
             <details hidden={aba!=='telhado'} className="rounded-lg border text-xs"><summary className="cursor-pointer p-2 font-semibold">Análise solar Google</summary>
               <AnaliseSolar key={chaveSolar} dados={d} agua={agua} ativo={googleAtivo} onResultado={telhado=>setAnalise({chave:chaveSolar,telhado})} onAplicar={segmento=>{if(agua)atualizar(aplicarSegmento(d,agua.id,segmento),false);}}/>
             </details>
@@ -330,5 +330,5 @@ export function LevantamentoManual({valor,potenciaWp,hsp,perdasPct,alvo,onAplica
         <button type="button" disabled={carregando||!d.escalaConfirmada||!d.aguas.length||!d.placas.length} className="bg-[#004276] disabled:opacity-40 text-white rounded-lg px-4 py-2 text-sm font-bold" onClick={()=>{if(!d.modulo.produtoId&&!valor){setErro('Selecione uma placa cadastrada na aba Placas.');setAba('modulos');return;}onAplicar(d);}}>Aplicar levantamento</button>
       </footer>
     </div>
-  </div>;
+  );
 }

@@ -1,9 +1,8 @@
 import { http } from './http';
-import type { CargaOffGrid, ConfigOffGrid } from '../utils/offGrid';
-export interface DadosOffGrid {
+import type { EntradasOffGrid } from '../utils/offGrid';
+export interface DadosOffGrid extends EntradasOffGrid {
   titulo: string; leadId: string | null;
   cliente: { nome: string; empresa: string; cnpj: string; telefone: string; email: string };
-  equipamentos: CargaOffGrid[]; config: ConfigOffGrid;
 }
 export interface ResumoOffGrid { id: string; titulo: string; leadId: string | null; atualizadoEm: string }
 export interface SimulacaoOffGrid extends ResumoOffGrid { dados: DadosOffGrid }

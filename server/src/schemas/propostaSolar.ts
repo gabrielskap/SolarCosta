@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { calcularProposta, MAX_MODULOS_PROPOSTA, type EntradaSolar } from '../domain/propostaSolar.js';
+import { cargasOffGridSchema, configOffGridSchema } from './offGrid.js';
 const n=z.number().finite().nonnegative();
 const pct=n.max(100);
 export const entradaSolarSchema=z.object({
@@ -13,6 +14,10 @@ export const entradaSolarSchema=z.object({
   investimento:n,parcela:n,parcelas:n.int().max(1200),reajustePct:pct,degradacaoInicialPct:pct,degradacaoAnualPct:pct,
   manutencaoAnual:n,reajusteManutencaoPct:pct,trocaInversorAno:n.int().max(25),trocaInversorValor:n,poupancaMesPct:pct,geracaoAnualExcel:n,
   origemOffGrid:z.object({id:z.string().uuid(),titulo:z.string().max(200),importadoEm:z.string().datetime()}).optional(),
+  offGrid: z.object({
+    equipamentos: cargasOffGridSchema,
+    config: configOffGridSchema.omit({ irradiacaoSolar: true, potenciaModuloWp: true, perdasSistema: true }),
+  }).optional(),
 });
 export function resultadosProposta(e:EntradaSolar) {
   const calculo=calcularProposta(e);

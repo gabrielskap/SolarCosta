@@ -1,16 +1,15 @@
-import React, { useCallback, useEffect, useId, useState } from 'react';
-import { Sliders, Plus, Trash2, Download, AlertCircle, CheckCircle2, ShieldAlert, Info } from 'lucide-react';
+import React, { useId, useState } from 'react';
+import { Sliders, Plus, Trash2, AlertCircle, CheckCircle2, ShieldAlert, Info } from 'lucide-react';
 import { entradaSolarZerada, type EntradaSolar, type CalculoSolar } from '../../server/src/domain/propostaSolar';
-import { listarSimulacoesOffGrid, abrirSimulacaoOffGrid, type ResumoOffGrid, type SimulacaoOffGrid } from '../services/offGrid';
 import { DicaProposta } from './DicaProposta';
 
 const ABAS = [
+  ['offgrid', 'Off-grid'],
   ['resultados', 'Resultados'],
   ['ucs', 'Consumo mensal'],
   ['hsp', 'HSP mensal'],
   ['parametros', 'Parâmetros'],
   ['conta', 'Conta e Fio B'],
-  ['offgrid', 'Off-grid'],
 ] as const;
 type AbaPremissas = typeof ABAS[number][0];
 
@@ -25,7 +24,7 @@ export function PropostaPremissas({
   onConfirmar,
   anterior,
   dimensoesFixas = false,
-  ativo,
+  offGrid,
   conta,
 }: {
   entrada: EntradaSolar;
@@ -36,26 +35,11 @@ export function PropostaPremissas({
   onConfirmar: () => void;
   anterior?: { economiaMensal: number; potenciaKwp: number };
   dimensoesFixas?: boolean;
-  ativo: boolean;
+  offGrid: React.ReactNode;
   conta: React.ReactNode;
 }) {
   const idPremissas = useId();
-  const [abaAtiva, setAbaAtiva] = useState<AbaPremissas>('resultados');
-  const [simulacoes, setSimulacoes] = useState<ResumoOffGrid[]>([]);
-  const [previa, setPrevia] = useState<SimulacaoOffGrid | null>(null);
-  const [erro, setErro] = useState('');
-  const [carregandoSimulacoes, setCarregandoSimulacoes] = useState(false);
-  const [buscouSimulacoes, setBuscouSimulacoes] = useState(false);
-  const carregarSimulacoes = useCallback(async () => {
-    setErro('');
-    setCarregandoSimulacoes(true);
-    try { setSimulacoes(await listarSimulacoesOffGrid()); }
-    catch { setErro('Não foi possível carregar as simulações. Tente atualizar a lista.'); }
-    finally { setBuscouSimulacoes(true); setCarregandoSimulacoes(false); }
-  }, []);
-  useEffect(() => {
-    if (ativo && abaAtiva === 'offgrid') void carregarSimulacoes();
-  }, [ativo, abaAtiva, carregarSimulacoes]);
+  const [abaAtiva, setAbaAtiva] = useState<AbaPremissas>('offgrid');
 
   const numero = (label: string, key: keyof EntradaSolar, unidade?: string, step = 'any') => (
     <div key={key}>
@@ -76,9 +60,6 @@ export function PropostaPremissas({
       />
     </div>
   );
-
-  const consumoImportado =
-    previa?.dados.equipamentos.reduce((s, c) => s + (c.potenciaW * c.quantidade * c.horasDia) / 1000, 0) ?? 0;
 
   return (
     <section aria-labelledby={idPremissas + '-titulo'} className="@container min-w-0 space-y-2.5 border-t border-slate-200 pt-3 text-sm">
@@ -291,96 +272,7 @@ export function PropostaPremissas({
           </div>
         )}
 
-        {/* Aba Off-Grid */}
-        {abaAtiva === 'offgrid' && (
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={carregandoSimulacoes}
-                className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-lg text-xs flex items-center gap-1.5 transition"
-                onClick={() => void carregarSimulacoes()}
-              >
-                <Download className="w-3.5 h-3.5" />
-                {carregandoSimulacoes ? 'Carregando...' : 'Atualizar simulações'}
-              </button>
-
-              <a href="/sistema/dimensionamento-off-grid" target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-[#004276] underline">Criar dimensionamento off-grid</a>
-
-              {simulacoes.length > 0 && (
-                <select
-                  aria-label="Simulação off-grid"
-                  className="p-1.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-800"
-                  defaultValue=""
-                  onChange={async (ev) => {
-                    if (!ev.target.value) return;
-                    try {
-                      setPrevia(await abrirSimulacaoOffGrid(ev.target.value));
-                    } catch {
-                      setErro('Não foi possível abrir a simulação.');
-                    }
-                  }}
-                >
-                  <option value="">Selecione uma simulação...</option>
-                  {simulacoes.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.titulo}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-
-            {buscouSimulacoes && !carregandoSimulacoes && !erro && simulacoes.length === 0 && (
-              <p role="status" className="rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-600">Nenhum dimensionamento off-grid salvo. Crie e salve um dimensionamento pelo link acima e depois clique em Atualizar simulações.</p>
-            )}
-            {previa && (
-              <div className="border border-blue-200 bg-blue-50/60 rounded-xl p-3 text-xs space-y-2">
-                <p className="font-bold text-[#004276]">
-                  {previa.titulo}: {consumoImportado.toFixed(2)} kWh/dia → {(consumoImportado * 30).toFixed(2)} kWh/mês; HSP {previa.dados.config.irradiacaoSolar}; módulo {previa.dados.config.potenciaModuloWp} Wp; perdas {previa.dados.config.perdasSistema}%.
-                </p>
-                <p className="text-xs text-slate-600">
-                  Aplicar substitui o histórico de UCs e o HSP mensal pelos dados desta simulação.
-                </p>
-                <button
-                  type="button"
-                  className="px-3 py-1.5 bg-[#004276] hover:bg-[#003159] text-white font-bold rounded-lg text-xs transition"
-                  onClick={() => {
-                    onChange({
-                      ...entrada,
-                      ucs: [
-                        {
-                          nome: 'UC importada',
-                          meses: Array(12).fill(consumoImportado * 30),
-                          adicionalKwh: 0,
-                          disponibilidadeKwh: 0,
-                        },
-                      ],
-                      hspMensal: Array(12).fill(previa.dados.config.irradiacaoSolar),
-                      moduloWp: previa.dados.config.potenciaModuloWp,
-                      perdasPct: previa.dados.config.perdasSistema,
-                      origemOffGrid: {
-                        id: previa.id,
-                        titulo: previa.titulo,
-                        importadoEm: new Date().toISOString(),
-                      },
-                    });
-                    setPrevia(null);
-                  }}
-                >
-                  Aplicar dados da simulação
-                </button>
-              </div>
-            )}
-
-            {entrada.origemOffGrid && (
-              <p className="text-xs text-slate-500">
-                Origem vinculada: <strong className="text-slate-700">{entrada.origemOffGrid.titulo}</strong> ({new Date(entrada.origemOffGrid.importadoEm).toLocaleDateString('pt-BR')})
-              </p>
-            )}
-            {erro && <p role="alert" className="text-xs text-rose-600 font-semibold">{erro}</p>}
-          </div>
-        )}
+        {abaAtiva === 'offgrid' && offGrid}
 
         {abaAtiva === 'resultados' && resultado.completo && (
           <div className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg bg-slate-50 px-3 py-2.5 text-xs @min-[35rem]:grid-cols-3">

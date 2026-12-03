@@ -19,6 +19,18 @@ export const configOffGridPadrao = {
   fatorDias: 1,
 };
 export type ConfigOffGrid = typeof configOffGridPadrao;
+export const MAX_CARGAS_OFF_GRID = 500;
+export const TENSAO_PADRAO_CARGA_OFF_GRID = 220;
+
+export interface EntradasOffGrid {
+  equipamentos: CargaOffGrid[];
+  config: ConfigOffGrid;
+}
+
+export interface EntradasOffGridProposta {
+  equipamentos: CargaOffGrid[];
+  config: Omit<ConfigOffGrid, 'irradiacaoSolar' | 'potenciaModuloWp' | 'perdasSistema'>;
+}
 
 export function cargasOffGridPadrao(): CargaOffGrid[] {
   return [

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   BatteryCharging,
@@ -14,16 +14,13 @@ import {
   CheckCircle2,
   AlertTriangle,
   FileSpreadsheet,
-  PieChart as PieChartIcon,
   ExternalLink,
   ShieldCheck,
   Info,
   Layers,
-  ChevronDown,
-  X,
-  Loader2,
 } from 'lucide-react';
-import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
+import { DimensionamentoOffGrid, numeroOffGrid as numero } from './DimensionamentoOffGrid';
+import { CatalogoAparelhosAutocomplete } from './CatalogoAparelhosAutocomplete';
 import logoFull from '../assets/logo-full.png';
 import { listarAparelhos, type Aparelho } from '../services/aparelhos';
 import {
@@ -54,8 +51,6 @@ const novo = (): DadosOffGrid => ({
 const erroTexto = (e: unknown) =>
   e instanceof ErroApi ? e.mensagemCompleta : e instanceof Error ? e.message : 'Não foi possível concluir a operação.';
 
-const numero = (v: number, casas = 2) => v.toLocaleString('pt-BR', { maximumFractionDigits: casas });
-
 const CARGAS_RAPIDAS = [
   { nome: 'Lâmpadas LED', potenciaW: 9, tensaoV: 220, quantidade: 8, horasDia: 5 },
   { nome: 'Geladeira Frost Free', potenciaW: 150, tensaoV: 220, quantidade: 1, horasDia: 12 },
@@ -65,174 +60,6 @@ const CARGAS_RAPIDAS = [
   { nome: 'Bomba d’água 1/2 CV', potenciaW: 370, tensaoV: 220, quantidade: 1, horasDia: 2 },
   { nome: 'Notebook / Computador', potenciaW: 65, tensaoV: 220, quantidade: 1, horasDia: 8 },
 ];
-
-const CORES_GRAFICO = ['#004276', '#0284c7', '#06b6d4', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#64748b'];
-
-/** Componente de Autocomplete do Catálogo de Aparelhos */
-function CatalogoAutocomplete({
-  catalogo,
-  carregando,
-  catalogoErro,
-  onAdicionar,
-}: {
-  catalogo: Aparelho[];
-  carregando: boolean;
-  catalogoErro: string;
-  onAdicionar: (aparelho: Aparelho) => void;
-}) {
-  const [aberto, setAberto] = useState(false);
-  const [busca, setBusca] = useState('');
-  const [ativo, setAtivo] = useState(-1);
-  const dropdownRef = useRef<HTMLDivElement>(null);
-
-  const filtrados = useMemo(() => {
-    if (!busca.trim()) return catalogo.slice(0, 30);
-    const termo = busca.toLowerCase();
-    return catalogo.filter((a) => `${a.ambiente} ${a.nome}`.toLowerCase().includes(termo)).slice(0, 40);
-  }, [catalogo, busca]);
-
-  const selecionar = (aparelho: Aparelho) => {
-    onAdicionar(aparelho);
-    setBusca('');
-    setAberto(false);
-    setAtivo(-1);
-  };
-
-  return (
-    <div
-      ref={dropdownRef}
-      className="relative w-full"
-      onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-          setAberto(false);
-        }
-      }}
-    >
-      <div className="relative">
-        <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-        <input
-          type="search"
-          role="combobox"
-          aria-expanded={aberto}
-          autoComplete="off"
-          className="w-full text-xs border border-slate-200 rounded-lg pl-8 pr-16 py-1.5 bg-white focus:outline-none focus:ring-1 focus:ring-[#004276] focus:border-[#004276] placeholder:text-slate-400"
-          placeholder="Buscar no catálogo e adicionar aparelho..."
-          value={busca}
-          onFocus={() => setAberto(true)}
-          onClick={() => setAberto(true)}
-          onChange={(e) => {
-            setBusca(e.target.value);
-            setAberto(true);
-            setAtivo(-1);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'ArrowDown') {
-              e.preventDefault();
-              setAberto(true);
-              setAtivo((i) => Math.min(i + 1, filtrados.length - 1));
-            }
-            if (e.key === 'ArrowUp') {
-              e.preventDefault();
-              setAtivo((i) => Math.max(i - 1, 0));
-            }
-            if (e.key === 'Enter' && aberto && filtrados[ativo]) {
-              e.preventDefault();
-              selecionar(filtrados[ativo]);
-            }
-            if (e.key === 'Escape') {
-              e.preventDefault();
-              setAberto(false);
-            }
-          }}
-        />
-
-        <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
-          {busca && (
-            <button
-              type="button"
-              className="text-slate-400 hover:text-slate-600 p-0.5"
-              onClick={() => {
-                setBusca('');
-                setAberto(false);
-              }}
-            >
-              <X className="w-3 h-3" />
-            </button>
-          )}
-          <button
-            type="button"
-            className="text-slate-400 hover:text-slate-600 p-0.5"
-            onClick={() => setAberto((prev) => !prev)}
-          >
-            <ChevronDown className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </div>
-
-      {aberto && (
-        <div className="absolute z-20 mt-1 w-full rounded-lg border border-slate-200 bg-white shadow-lg max-h-60 overflow-y-auto">
-          {carregando ? (
-            <div className="p-3 text-xs text-slate-500 flex items-center gap-2">
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#004276]" />
-              <span>Carregando catálogo de aparelhos...</span>
-            </div>
-          ) : catalogoErro ? (
-            <div className="p-3 text-xs text-red-600">{catalogoErro}</div>
-          ) : !filtrados.length ? (
-            <div className="p-3 text-xs text-slate-500 text-center space-y-1">
-              <p>Nenhum aparelho encontrado para "{busca}".</p>
-              <p className="text-[10px] text-slate-400">
-                Cadastre em{' '}
-                <Link className="underline text-sky-700" to="/sistema/parametros/aparelhos">
-                  Parâmetros → Aparelhos
-                </Link>
-                .
-              </p>
-            </div>
-          ) : (
-            <ul role="listbox" className="divide-y divide-slate-100">
-              <li className="px-2.5 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider bg-slate-50">
-                {busca.trim() ? `Resultados da busca (${filtrados.length})` : `Aparelhos disponíveis (${catalogo.length})`}
-              </li>
-              {filtrados.map((item, i) => (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={ativo === i}
-                    className={`w-full text-left px-2.5 py-1.5 flex items-center justify-between text-xs hover:bg-sky-50 transition ${
-                      ativo === i ? 'bg-sky-50' : ''
-                    }`}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onMouseEnter={() => setAtivo(i)}
-                    onClick={() => selecionar(item)}
-                  >
-                    <div className="flex items-center gap-2 truncate">
-                      {item.ambiente && (
-                        <span className="text-[10px] font-medium text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded shrink-0">
-                          {item.ambiente}
-                        </span>
-                      )}
-                      <span className="font-medium text-slate-800 truncate">{item.nome}</span>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0 ml-2">
-                      <span className="font-mono font-semibold text-[#004276] text-xs">
-                        {item.potenciaW} W
-                      </span>
-                      <span className="text-[10px] text-sky-700 font-semibold bg-sky-50 hover:bg-sky-100 px-1.5 py-0.5 rounded border border-sky-200">
-                        + Incluir
-                      </span>
-                    </div>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
 
 export function OffGridView({ podeSalvar = true }: { podeSalvar?: boolean }) {
   const [dados, setDados] = useState<DadosOffGrid>(novo);
@@ -360,17 +187,6 @@ export function OffGridView({ podeSalvar = true }: { podeSalvar?: boolean }) {
       setOcupado(false);
     }
   };
-
-  const dadosGrafico = useMemo(() => {
-    if (!resultado || !resultado.cargas.length) return [];
-    return resultado.cargas
-      .filter((c) => c.consumoDiarioWh > 0)
-      .map((c) => ({
-        name: c.nome,
-        value: Math.round(c.consumoDiarioWh),
-      }))
-      .sort((a, b) => b.value - a.value);
-  }, [resultado]);
 
   const simulacoesFiltradas = useMemo(() => {
     if (!buscaLista.trim()) return simulacoes;
@@ -935,7 +751,7 @@ export function OffGridView({ podeSalvar = true }: { podeSalvar?: boolean }) {
                   </Link>
                 )}
               </div>
-              <CatalogoAutocomplete
+              <CatalogoAparelhosAutocomplete
                 catalogo={catalogo}
                 carregando={carregandoCatalogo}
                 catalogoErro={catalogoErro}
@@ -1274,156 +1090,7 @@ export function OffGridView({ podeSalvar = true }: { podeSalvar?: boolean }) {
         {/* ================= COLUNA DA DIREITA: RESULTADOS EM TEMPO REAL ================= */}
         <div className="xl:col-span-5 space-y-3.5">
           {/* Card de Métricas Principais (Hero KPIs Compactos) */}
-          <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-xs space-y-3">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-              <div className="flex items-center gap-1.5">
-                <Zap className="w-4 h-4 text-amber-500" />
-                <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">Dimensionamento Calculado</h3>
-              </div>
-              <span className="text-[10px] font-semibold text-slate-400">Tempo Real</span>
-            </div>
-
-            {erroCalculo ? (
-              <div role="alert" className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-800 text-xs">
-                {erroCalculo}
-              </div>
-            ) : resultado ? (
-              <div className="space-y-3">
-                {/* 2 Big Cards em Destaque: Baterias e Módulos */}
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div className="bg-gradient-to-br from-sky-50 to-blue-50/50 border border-sky-100 rounded-xl p-3 space-y-1">
-                    <div className="flex items-center justify-between text-sky-800">
-                      <span className="text-[11px] font-bold uppercase tracking-wider">Banco Baterias</span>
-                      <BatteryCharging className="w-4 h-4" />
-                    </div>
-                    <div className="text-2xl font-black text-[#004276]">
-                      {resultado.quantidadeBaterias}{' '}
-                      <span className="text-xs font-semibold text-sky-700">unid.</span>
-                    </div>
-                    <p className="text-[10px] text-slate-500 font-medium">
-                      {dados.config.tensaoBateria}V · {dados.config.capacidadeBateriaAh}Ah cada
-                    </p>
-                  </div>
-
-                  <div className="bg-gradient-to-br from-amber-50 to-orange-50/40 border border-amber-100 rounded-xl p-3 space-y-1">
-                    <div className="flex items-center justify-between text-amber-800">
-                      <span className="text-[11px] font-bold uppercase tracking-wider">Módulos Solares</span>
-                      <Sun className="w-4 h-4" />
-                    </div>
-                    <div className="text-2xl font-black text-amber-700">
-                      {resultado.quantidadeModulos}{' '}
-                      <span className="text-xs font-semibold text-amber-600">placas</span>
-                    </div>
-                    <p className="text-[10px] text-slate-500 font-medium">
-                      {numero(resultado.potenciaSistemaKWp, 2)} kWp ({dados.config.potenciaModuloWp}Wp)
-                    </p>
-                  </div>
-                </div>
-
-                {/* Grid de 4 Cards Técnicos Secundários Compactos */}
-                <div className="grid grid-cols-2 gap-2 text-xs">
-                  <div className="p-2 rounded-lg bg-slate-50 border border-slate-100">
-                    <span className="text-[10px] text-slate-500 block">Inversor Recomendado (+30%)</span>
-                    <span className="text-sm font-bold text-slate-800 font-mono">
-                      {numero(resultado.potenciaInversorRecomendadaW, 0)} W
-                    </span>
-                  </div>
-
-                  <div className="p-2 rounded-lg bg-slate-50 border border-slate-100">
-                    <span className="text-[10px] text-slate-500 block">Consumo Corrigido</span>
-                    <span className="text-sm font-bold text-slate-800 font-mono">
-                      {numero(resultado.consumoCorrigidoKWh, 2)} kWh/dia
-                    </span>
-                  </div>
-
-                  <div className="p-2 rounded-lg bg-slate-50 border border-slate-100">
-                    <span className="text-[10px] text-slate-500 block">Capacidade Mínima Banco</span>
-                    <span className="text-sm font-bold text-slate-800 font-mono">
-                      {numero(resultado.capacidadeMinimaAh, 1)} Ah
-                    </span>
-                  </div>
-
-                  <div className="p-2 rounded-lg bg-slate-50 border border-slate-100">
-                    <span className="text-[10px] text-slate-500 block">Energia Nominal Banco</span>
-                    <span className="text-sm font-bold text-slate-800 font-mono">
-                      {numero(resultado.energiaMinimaBancoKWh, 2)} kWh
-                    </span>
-                  </div>
-                </div>
-
-                {/* Alerta Powersafe quando mais de 10 baterias */}
-                {resultado.consultarFabricante && (
-                  <div role="alert" className="p-2.5 rounded-lg bg-amber-100 border border-amber-200 text-amber-900 text-xs flex items-center gap-2">
-                    <AlertTriangle className="w-4 h-4 shrink-0 text-amber-700" />
-                    <span className="font-semibold">
-                      Consultar Powersafe: Quantidade calculada ({numero(resultado.quantidadeBateriasCalculada, 2)}) é superior a 10 unidades.
-                    </span>
-                  </div>
-                )}
-
-                {/* Gráfico Compacto de Distribuição de Consumo */}
-                {dadosGrafico.length > 0 && (
-                  <div className="pt-1 border-t border-slate-100 space-y-2">
-                    <div className="flex items-center justify-between text-[11px] font-semibold text-slate-700">
-                      <div className="flex items-center gap-1">
-                        <PieChartIcon className="w-3.5 h-3.5 text-slate-500" />
-                        <span>Distribuição de Consumo (Wh/dia)</span>
-                      </div>
-                      <span className="text-[10px] text-slate-400 font-normal">
-                        Total: {numero(resultado.consumoDiarioKWh * 1000, 0)} Wh/dia
-                      </span>
-                    </div>
-
-                    <div className="h-36 w-full flex items-center justify-center">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <PieChart>
-                          <Pie
-                            data={dadosGrafico}
-                            dataKey="value"
-                            nameKey="name"
-                            cx="50%"
-                            cy="50%"
-                            innerRadius={30}
-                            outerRadius={55}
-                            paddingAngle={2}
-                          >
-                            {dadosGrafico.map((_, index) => (
-                              <Cell key={`cell-${index}`} fill={CORES_GRAFICO[index % CORES_GRAFICO.length]} />
-                            ))}
-                          </Pie>
-                          <Tooltip
-                            formatter={(value: any) => [`${numero(Number(value), 0)} Wh/dia`, 'Consumo']}
-                            contentStyle={{ fontSize: '11px', borderRadius: '8px', padding: '4px 8px' }}
-                          />
-                        </PieChart>
-                      </ResponsiveContainer>
-                    </div>
-
-                    {/* Top 3 cargas mais pesadas */}
-                    <div className="space-y-1">
-                      {dadosGrafico.slice(0, 3).map((item, idx) => {
-                        const pct = resultado.consumoDiarioKWh > 0 ? (item.value / (resultado.consumoDiarioKWh * 1000)) * 100 : 0;
-                        return (
-                          <div key={item.name} className="flex items-center justify-between text-[11px]">
-                            <div className="flex items-center gap-1.5 truncate">
-                              <span
-                                className="w-2 h-2 rounded-full shrink-0"
-                                style={{ backgroundColor: CORES_GRAFICO[idx % CORES_GRAFICO.length] }}
-                              />
-                              <span className="text-slate-700 truncate">{item.name}</span>
-                            </div>
-                            <span className="text-slate-500 font-mono text-[10px] shrink-0 font-medium">
-                              {pct.toFixed(0)}% ({numero(item.value, 0)} Wh)
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
-            ) : null}
-          </div>
+          <DimensionamentoOffGrid resultado={resultado} config={dados.config} erro={erroCalculo} />
 
           {/* Dica Técnica de Engenharia Compacta */}
           <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-[11px] text-slate-500 space-y-1.5">

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useId } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useId } from 'react';
 import {
   Plus, Trash2, Calculator, Check, FileText, Download, Sparkles, Loader2,
   MapPinned, ArrowLeft, Boxes, User as UserIcon, Zap, Sun, CreditCard,
@@ -20,9 +20,14 @@ import {
 import { Api, param, paramNum, type ConfigApp } from '../services/api';
 import { slugDoTipoProduto } from '../services/mappers';
 import { listarPlacas, type PlacaSolar } from '../services/placas';
+import { salvarSimulacaoOffGrid } from '../services/offGrid';
 import { calcularFinanciamento, moeda, type AjustesFinanciamento, type CampoFinanciamento } from '../../server/src/domain/financiamento';
 import { calcularProposta, entradaSolarZerada, MAX_MODULOS_PROPOSTA, quantidadeInstaladaDaProposta, type EntradaSolar } from '../../server/src/domain/propostaSolar';
 import { PropostaPremissas } from './PropostaPremissas';
+import { configOffGridPadrao, dimensionarSistema, TENSAO_PADRAO_CARGA_OFF_GRID, type CargaOffGrid, type ConfigOffGrid, type EntradasOffGridProposta } from '../utils/offGrid';
+import { DimensionamentoOffGrid } from './DimensionamentoOffGrid';
+import { PropostaOffGridCampos } from './PropostaOffGridCampos';
+import { SelecionarDimensionamentoOffGrid } from './SelecionarDimensionamentoOffGrid';
 import { DicaProposta } from './DicaProposta';
 import { FioBPropostaCampos } from './FioBPropostaCampos';
 import { FIO_B_PADRAO } from '../../server/src/domain/fioB';
@@ -32,7 +37,7 @@ import { CabecalhoSecaoProposta } from './CabecalhoSecaoProposta';
 import './PropostaOrcamento.css';
 import { LevantamentoManual } from './mapa/LevantamentoManual';
 import { PreviaLevantamento } from './mapa/PreviaLevantamento';
-import { areaSuperficie, type LevantamentoTelhado } from '../utils/levantamentoTelhado';
+import type { LevantamentoTelhado } from '../utils/levantamentoTelhado';
 import {
   PainelTelhado,
   type CoordenadaConhecida,
@@ -63,12 +68,24 @@ interface ProposalCalculatorViewProps {
   onBack?: () => void;
 }
 
+const ETAPA = {
+  cliente: 'proposta-etapa-1',
+  telhado: 'proposta-telhado',
+  sistema: 'proposta-etapa-2',
+  kit: 'proposta-etapa-3',
+  pagamento: 'proposta-etapa-4',
+  documento: 'proposta-etapa-5',
+} as const;
+
+type EtapaProposta = typeof ETAPA[keyof typeof ETAPA];
+
 const PASSOS = [
-  { rotulo: 'Cliente', icone: UserIcon },
-  { rotulo: 'Sistema', icone: Sun },
-  { rotulo: 'Kit', icone: Boxes },
-  { rotulo: 'Pagamento', icone: CreditCard },
-  { rotulo: 'Documento', icone: FileText },
+  { id: ETAPA.cliente, rotulo: 'Cliente', icone: UserIcon },
+  { id: ETAPA.telhado, rotulo: 'Telhado', icone: MapPin },
+  { id: ETAPA.sistema, rotulo: 'Sistema', icone: Sun },
+  { id: ETAPA.kit, rotulo: 'Kit', icone: Boxes },
+  { id: ETAPA.pagamento, rotulo: 'Pagamento', icone: CreditCard },
+  { id: ETAPA.documento, rotulo: 'Documento', icone: FileText },
 ] as const;
 
 /**
@@ -109,6 +126,21 @@ function telhadoDaProposta(p?: Proposta): DadosTelhadoProposta | null {
 function itensInstalados(itens: PropostaItem[]): PropostaItem[] {
   return itens.flatMap(item => (item.componentes?.length ? itensInstalados(item.componentes) : [item]));
 }
+
+function parametrosEspecificosOffGrid({ irradiacaoSolar, potenciaModuloWp, perdasSistema, ...config }: ConfigOffGrid) {
+  return config;
+}
+
+function preencherTensaoOffGrid(equipamentos: CargaOffGrid[]) {
+  return equipamentos.map(carga => carga.tensaoV === undefined
+    ? { ...carga, tensaoV: TENSAO_PADRAO_CARGA_OFF_GRID }
+    : carga);
+}
+
+const OFF_GRID_VAZIO: EntradasOffGridProposta = {
+  equipamentos: [],
+  config: parametrosEspecificosOffGrid(configOffGridPadrao),
+};
 
 function CampoDecimalSistema({ value, casas = 2, onChange, ...props }: Omit<
   React.ComponentProps<'input'>, 'type' | 'value' | 'onBlur'
@@ -157,8 +189,9 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
   const editando = !!propostaExistente;
   const [dataProposta, setDataProposta] = useState(() => dataDaProposta(propostaExistente));
   const [levantamentoTelhado, setLevantamentoTelhado] = useState<LevantamentoTelhado | undefined>(propostaExistente?.levantamentoTelhado);
-  const [editorManualAberto, setEditorManualAberto] = useState(false);
-  const manterEditorCaptura = useRef(false);
+  const [telhadoVisitado, setTelhadoVisitado] = useState(false);
+  const [versaoEditorTelhado, setVersaoEditorTelhado] = useState(0);
+  const [mostrarPreviaTelhado, setMostrarPreviaTelhado] = useState(false);
   const [salvarVistaPendente, setSalvarVistaPendente] = useState(false);
 
   // Lead vinculado. Sem lead selecionado o formulário nasce em branco — antes
@@ -287,10 +320,17 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
 
   const legado = !!propostaExistente && !propostaExistente.calculoSolar;
   const [revisaoConfirmada, setRevisaoConfirmada] = useState(false);
-  const [entradaSolar, setEntradaSolar] = useState<EntradaSolar>(() => propostaExistente?.calculoSolar?.entradas ?? {
-    ...entradaSolarZerada(),
-    ...(!propostaExistente ? { fioB: { ...FIO_B_PADRAO } } : {}),
-    ...(propostaExistente ? { ucs: [{ nome: 'UC 1', meses: Array(12).fill(propostaExistente.consumoKwh), adicionalKwh: 0, disponibilidadeKwh: 0 }], hspMensal: Array(12).fill(propostaExistente.hsp) } : {}),
+  const [entradaSolar, setEntradaSolar] = useState<EntradaSolar>(() => {
+    const entradas = propostaExistente?.calculoSolar?.entradas;
+    const offGridSalvo = entradas?.offGrid;
+    if (offGridSalvo) {
+      return { ...entradas, offGrid: { ...offGridSalvo, equipamentos: preencherTensaoOffGrid(offGridSalvo.equipamentos) } };
+    }
+    return entradas ?? {
+      ...entradaSolarZerada(),
+      ...(!propostaExistente ? { fioB: { ...FIO_B_PADRAO } } : {}),
+      ...(propostaExistente ? { ucs: [{ nome: 'UC 1', meses: Array(12).fill(propostaExistente.consumoKwh), adicionalKwh: 0, disponibilidadeKwh: 0 }], hspMensal: Array(12).fill(propostaExistente.hsp) } : {}),
+    };
   });
   const atualizarEntradaSolar = (e: EntradaSolar) => {
     setEntradaSolar(e);
@@ -298,6 +338,78 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
     setHsp(e.hspMensal.reduce((a, b) => a + b, 0) / 12);
     setModuloWp(e.moduloWp); setPerdasPct(e.perdasPct);
     if (legado) setRevisaoConfirmada(false);
+  };
+
+  const [trocandoOffGrid, setTrocandoOffGrid] = useState(false);
+  const [cadastrandoOffGrid, setCadastrandoOffGrid] = useState(false);
+  const offGrid = entradaSolar.offGrid ?? OFF_GRID_VAZIO;
+  const parametrosSistemaValidos = hsp > 0 && hsp <= 24 && Number.isInteger(moduloWp) && moduloWp > 0
+    && Number.isFinite(perdasPct) && perdasPct >= 0 && perdasPct < 100;
+  const configOffGrid = useMemo(() => ({
+    ...offGrid.config,
+    irradiacaoSolar: parametrosSistemaValidos ? hsp : configOffGridPadrao.irradiacaoSolar,
+    potenciaModuloWp: parametrosSistemaValidos ? moduloWp : configOffGridPadrao.potenciaModuloWp,
+    perdasSistema: parametrosSistemaValidos ? perdasPct : configOffGridPadrao.perdasSistema,
+  }), [offGrid.config, parametrosSistemaValidos, hsp, moduloWp, perdasPct]);
+  const { resultado: dimensionamentoOffGrid, erro: erroOffGrid } = useMemo(() => {
+    const equipamentoSemNome = offGrid.equipamentos.findIndex(carga => !carga.nome.trim());
+    if (equipamentoSemNome >= 0) return { erro: `Informe o nome do equipamento ${equipamentoSemNome + 1}.` };
+    try {
+      const resultado = dimensionarSistema(offGrid.equipamentos, configOffGrid);
+      return { resultado: resultado.consumoDiarioKWh > 0 ? resultado : undefined };
+    } catch (erro) {
+      return { erro: erro instanceof Error ? erro.message : 'Dimensionamento off-grid inválido.' };
+    }
+  }, [offGrid.equipamentos, configOffGrid]);
+
+  const consumoMensalOffGrid = (dimensionamentoOffGrid?.consumoDiarioKWh ?? 0) * 30;
+  const impedimentoAplicarOffGrid = erroOffGrid ? undefined
+    : offGrid.equipamentos.length === 0 ? 'Adicione um equipamento em Cargas Críticas.'
+    : !dimensionamentoOffGrid ? 'Em Cargas Críticas, preencha Potência (W), Quantidade e Horas de uso por dia com valores maiores que zero.'
+    : !Number.isFinite(consumoMensalOffGrid) ? 'O consumo mensal excede o limite de cálculo da proposta.'
+    : undefined;
+
+  const aplicarOffGrid = () => {
+    if (erroOffGrid || impedimentoAplicarOffGrid) return;
+    atualizarEntradaSolar({
+      ...entradaSolar,
+      ucs: [{
+        nome: 'Cargas críticas',
+        meses: Array(12).fill(consumoMensalOffGrid),
+        adicionalKwh: 0,
+        disponibilidadeKwh: 0,
+      }],
+      moduloWp,
+      perdasPct,
+    });
+    showToast('Premissas atualizadas', 'success', 'O consumo mensal foi atualizado com as cargas críticas.');
+  };
+
+  const impedimentoCadastroOffGrid = !clienteNome.trim() ? 'Informe o nome do cliente na proposta.'
+    : erroOffGrid ?? (!dimensionamentoOffGrid ? 'Informe cargas com consumo diário para cadastrar.'
+      : !parametrosSistemaValidos ? 'Complete HSP, potência do módulo e perdas em Dimensionamento do sistema.' : undefined);
+
+  const cadastrarOffGrid = async (titulo: string) => {
+    if (cadastrandoOffGrid || impedimentoCadastroOffGrid) return;
+    setCadastrandoOffGrid(true);
+    try {
+      const simulacao = await salvarSimulacaoOffGrid({
+        titulo,
+        leadId: linkedLead?.id ?? null,
+        cliente: { nome: clienteNome.trim(), empresa: '', cnpj: '', telefone: '', email: '' },
+        equipamentos: offGrid.equipamentos,
+        config: configOffGrid,
+      });
+      setEntradaSolar(prev => ({
+        ...prev,
+        origemOffGrid: { id: simulacao.id, titulo: simulacao.titulo, importadoEm: new Date().toISOString() },
+      }));
+      showToast('Dimensionamento cadastrado', 'success', 'Disponível no catálogo off-grid.');
+    } catch {
+      showToast('Falha ao cadastrar dimensionamento', 'error', 'Tente salvar no catálogo novamente.');
+    } finally {
+      setCadastrandoOffGrid(false);
+    }
   };
 
   // Despesas fixas da conta — o que o cliente continua pagando mesmo gerando a
@@ -464,13 +576,15 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
   // Modal to add catalog item
   const [isAddItemOpen, setIsAddItemOpen] = useState(false);
   // As etapas ficam montadas para preservar os campos e editores ao navegar.
-  const [secaoVisivel, setSecaoVisivel] = useState(1);
+  const [secaoVisivel, setSecaoVisivel] = useState<EtapaProposta>(ETAPA.cliente);
+  const indiceEtapa = PASSOS.findIndex(passo => passo.id === secaoVisivel);
   const inicioEtapas = useRef<HTMLDivElement>(null);
   const barraEtapas = useRef<HTMLDivElement>(null);
   const dataPropostaRef = useRef<HTMLInputElement>(null);
 
-  const abrirEtapa = (numero: number, botao?: HTMLElement, campoId?: string) => {
-    setSecaoVisivel(numero);
+  const abrirEtapa = (etapa: EtapaProposta, botao?: HTMLElement, campoId?: string) => {
+    setSecaoVisivel(etapa);
+    if (etapa === ETAPA.telhado) setTelhadoVisitado(true);
     requestAnimationFrame(() => {
       const inicio = inicioEtapas.current;
       const barra = barraEtapas.current;
@@ -479,7 +593,7 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
       }
       barra?.querySelector('[aria-current="step"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       const campo = campoId && document.getElementById(campoId);
-      const alvo = campo || botao || document.getElementById('proposta-etapa-' + numero);
+      const alvo = campo || botao || document.getElementById(etapa);
       alvo?.focus({ preventScroll: true });
       if (campo && campo.getBoundingClientRect().bottom > window.innerHeight) {
         campo.scrollIntoView({ block: 'nearest' });
@@ -728,78 +842,89 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
   // Espelha os requisitos mínimos do backend (propostaSchema): sem isso, o
   // POST falha depois que o PDF já foi aberto/impresso com dados fictícios.
   const validarProposta = (rascunho = false, silencioso = false): boolean => {
+    const manterPosicao = editando && rascunho;
+    const irParaPendencia = (etapa: EtapaProposta, campoId?: string) => {
+      if (!manterPosicao) abrirEtapa(etapa, undefined, campoId);
+    };
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dataProposta) || !Number.isFinite(Date.parse(dataProposta))) {
       if (!silencioso) {
         showToast('Data inválida', 'error', 'Informe a data da proposta.');
-        dataPropostaRef.current?.focus();
+        if (!manterPosicao) dataPropostaRef.current?.focus();
       }
       return false;
     }
     if (silencioso && (!clienteNome.trim() || cpfInvalido)) return false;
     if (!clienteNome.trim()) {
       showToast('Campos incompletos', 'error', 'Informe o nome do cliente.');
-      abrirEtapa(1, undefined, idCampos + '-campo-1');
+      irParaPendencia(ETAPA.cliente, idCampos + '-campo-1');
       return false;
     }
     if (cpfInvalido) {
       showToast('Documento inválido', 'error', `Verifique o ${docLabel(cpfCnpj)} informado.`);
-      abrirEtapa(1, undefined, idCampos + '-campo-2');
+      irParaPendencia(ETAPA.cliente, idCampos + '-campo-2');
+      return false;
+    }
+    if (erroOffGrid || (preservarLegado && entradaSolar.offGrid)) {
+      if (!silencioso) {
+        showToast('Revise o dimensionamento off-grid', 'error', erroOffGrid ?? 'Confirme a revisão dos cálculos para gravar os dados off-grid.');
+        irParaPendencia(ETAPA.sistema);
+      }
       return false;
     }
     if (quantidadePrevistaInvalida) {
       if (!silencioso) {
         showToast('Quantidade prevista inválida', 'error', 'Informe um número inteiro de módulos maior que zero.');
-        abrirEtapa(2, undefined, idCampos + '-modulos-previstos');
+        irParaPendencia(ETAPA.sistema, idCampos + '-modulos-previstos');
       }
       return false;
     }
     if (!preservarLegado && quantidadeInstalada !== null && !Number.isInteger(quantidadeInstalada)) {
       if (!silencioso) {
         showToast('Quantidade de módulos inválida', 'error', 'Ajuste a quantidade de módulos para um número inteiro.');
-        abrirEtapa(3);
+        irParaPendencia(ETAPA.kit);
       }
       return false;
     }
     if (rascunho) return true;
     if (financiamentoPendente) {
       showToast('Financiamento incompleto', 'error', Object.values(financiamento.erros).join(' '));
-      abrirEtapa(4);
+      abrirEtapa(ETAPA.pagamento);
       return false;
     }
     if (!preservarLegado && !calculoSolar.completo) {
       showToast('Pendente de preenchimento', 'error', calculoSolar.erros.join(' '));
-      abrirEtapa(2);
+      abrirEtapa(ETAPA.sistema);
       return false;
     }
     if (formaPagamento === 'cartao' && parcelasCartao <= 0) {
       showToast('Prazo inválido', 'error', 'Informe o número de parcelas do financiamento.');
-      abrirEtapa(4, undefined, idCampos + '-campo-23');
+      abrirEtapa(ETAPA.pagamento, undefined, idCampos + '-campo-23');
       return false;
     }
     if (consumoKwh <= 0) {
       showToast('Campos incompletos', 'error', 'Informe um consumo médio (kWh/mês) maior que zero.');
-      abrirEtapa(2, undefined, idCampos + '-campo-9');
+      abrirEtapa(ETAPA.sistema, undefined, idCampos + '-campo-9');
       return false;
     }
     if (tarifaKwh <= 0) {
       showToast('Campos incompletos', 'error', 'Informe uma tarifa de energia válida.');
-      abrirEtapa(2);
+      abrirEtapa(ETAPA.sistema);
       return false;
     }
     if (hsp <= 0) {
       showToast('Campos incompletos', 'error', 'Informe o HSP (horas de sol pleno) da cidade.');
-      abrirEtapa(2);
+      abrirEtapa(ETAPA.sistema);
       return false;
     }
     if (!rascunho && kitItens.length === 0) {
       showToast('Kit vazio', 'error', 'Adicione pelo menos um item do catálogo antes de gerar a proposta.');
-      abrirEtapa(3);
+      abrirEtapa(ETAPA.kit);
       return false;
     }
     if (levantamentoTelhado?.placas.length) {
       if (modulosEquipamentos !== levantamentoTelhado.placas.length) {
         showToast('Equipamentos diferentes do layout', 'error', `O levantamento tem ${levantamentoTelhado.placas.length} módulos. Ajuste os itens/kit para a mesma quantidade antes de salvar.`);
-        abrirEtapa(3);
+        abrirEtapa(ETAPA.kit);
         return false;
       }
     }
@@ -917,7 +1042,7 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
   useEffect(() => {
     if (!salvarVistaPendente) return;
     void salvar(false, false).then(ok => {
-      if (ok) { if (!manterEditorCaptura.current) setEditorManualAberto(false); showToast('Vista e desenho salvos', 'success', 'Continue editando o levantamento.'); }
+      if (ok) showToast('Vista e desenho salvos', 'success', 'Continue editando o levantamento.');
       else showToast('Vista ainda nao gravada', 'error', 'Confira os dados obrigatorios da proposta e tente novamente.');
     }).catch(() => showToast('Falha ao salvar a vista', 'error', 'O desenho permanece no editor. Tente novamente.')).finally(() => setSalvarVistaPendente(false));
   }, [salvarVistaPendente]);
@@ -948,12 +1073,14 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
               {editando ? 'Nº ' + (propostaExistente!.numero || '—') : 'Rascunho'}
             </span>
           </div>
-          {ultimaVersaoSalva && (
-            <p className="mt-1 flex items-center gap-1.5 text-xs text-emerald-700" role="status">
-              <Check className="size-3.5" aria-hidden="true" />
-              Salva às {ultimaVersaoSalva.toLocaleTimeString('pt-BR')}
-            </p>
-          )}
+          <p className="mt-1 flex min-h-4 items-center gap-1.5 text-xs text-emerald-700" role="status">
+            {ultimaVersaoSalva && (
+              <>
+                <Check className="size-3.5" aria-hidden="true" />
+                Salva às {ultimaVersaoSalva.toLocaleTimeString('pt-BR')}
+              </>
+            )}
+          </p>
         </div>
 
         <div className="proposta-campos flex flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -968,21 +1095,18 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
       <div ref={inicioEtapas} />
       <div ref={barraEtapas} className="proposta-barra">
         <nav aria-label="Etapas da proposta" className="proposta-etapas">
-          {PASSOS.map(({ rotulo, icone: Icone }, i) => {
-            const numero = i + 1;
-            return (
+          {PASSOS.map(({ id, rotulo, icone: Icone }) => (
               <button
-                key={rotulo}
+                key={id}
                 type="button"
-                aria-current={numero === secaoVisivel ? 'step' : undefined}
-                aria-controls={numero === 2 ? 'proposta-etapa-2 proposta-telhado' : 'proposta-etapa-' + numero}
-                onClick={e => abrirEtapa(numero, e.currentTarget)}
+                aria-current={id === secaoVisivel ? 'step' : undefined}
+                aria-controls={id}
+                onClick={e => abrirEtapa(id, e.currentTarget)}
               >
                 <Icone className="size-4 shrink-0" aria-hidden="true" />
                 {rotulo}
               </button>
-            );
-          })}
+          ))}
         </nav>
         <div className="proposta-acoes">
           <button type="button" onClick={handleSaveDraft} disabled={salvamentoEmCurso} className="proposta-acao proposta-acao-secundaria">
@@ -996,10 +1120,10 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
         </div>
       </div>
 
-      <div className="proposta-layout">
+      <div className={secaoVisivel === ETAPA.telhado ? "proposta-layout proposta-layout-telhado" : "proposta-layout"}>
         <div className="min-w-0 space-y-3">
           {/* Section 1: Dados do cliente */}
-          <div id="proposta-etapa-1" role="region" aria-labelledby="proposta-etapa-1-titulo" tabIndex={-1} hidden={secaoVisivel !== 1} className="proposta-secao proposta-campos proposta-cartao space-y-3">
+          <div id={ETAPA.cliente} role="region" aria-labelledby="proposta-etapa-1-titulo" tabIndex={-1} hidden={secaoVisivel !== ETAPA.cliente} className="proposta-secao proposta-campos proposta-cartao space-y-3">
             <CabecalhoSecaoProposta id="proposta-etapa-1-titulo" titulo="Dados do cliente" descricao="Identificação, contato e endereço de instalação." icone={UserIcon} />
 
             {/* Lead Vinculado Combobox */}
@@ -1189,10 +1313,87 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
             </div>
           </div>
 
+          <section id={ETAPA.telhado} aria-labelledby="proposta-telhado-titulo" tabIndex={-1} hidden={secaoVisivel !== ETAPA.telhado} className="proposta-secao proposta-cartao space-y-3">
+            <CabecalhoSecaoProposta
+              id="proposta-telhado-titulo"
+              titulo="Levantamento do telhado"
+              icone={MapPin}
+              acao={levantamentoTelhado && (
+                <>
+                  <span className="rounded-md bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-800">
+                    {levantamentoTelhado.placas.length} módulos aplicados
+                  </span>
+                  <button type="button" className="proposta-acao proposta-acao-secundaria"
+                    onClick={() => setMostrarPreviaTelhado(visivel => !visivel)}>
+                    {mostrarPreviaTelhado ? 'Voltar ao editor' : 'Ver prévia aplicada'}
+                  </button>
+                  <button type="button" disabled={salvamentoEmCurso || salvarVistaPendente}
+                    className="px-2 py-1.5 text-xs font-semibold text-rose-700 hover:underline disabled:opacity-50"
+                    onClick={() => {
+                      setLevantamentoTelhado(undefined);
+                      setMostrarPreviaTelhado(false);
+                      setVersaoEditorTelhado(versao => versao + 1);
+                    }}>
+                    Remover levantamento
+                  </button>
+                </>
+              )}
+            />
+
+            {editando && dadosTelhado && (
+              <p className="rounded-lg border border-blue-100 bg-blue-50 p-2.5 text-xs font-medium text-[#004276]">
+                O layout anterior está incluído no PDF. Aplicar um novo levantamento substitui o desenho atual.
+              </p>
+            )}
+
+            {secaoVisivel === ETAPA.telhado && mostrarPreviaTelhado && levantamentoTelhado && (
+              <PreviaLevantamento
+                key={JSON.stringify(levantamentoTelhado.vistaGoogle)}
+                dados={levantamentoTelhado}
+                propostaId={propostaSalva.current?.id}
+                chave={config?.google_maps_browser_key}
+                googleAtivo={config?.google_maps_ativo !== false}
+              />
+            )}
+
+            {telhadoVisitado && (
+              <div hidden={mostrarPreviaTelhado}>
+                <LevantamentoManual
+                  key={versaoEditorTelhado}
+                  valor={levantamentoTelhado}
+                  potenciaWp={moduloWp}
+                  hsp={hsp}
+                  perdasPct={perdasPct}
+                  alvo={modulosQtdCalculada}
+                  enderecoBusca={consultaAuto || [formatarEnderecoComNumero(endereco, numeroEndereco), cidade, cep].filter(Boolean).join(', ')}
+                  coordenadaInicial={coordenadaLead ?? undefined}
+                  leadId={linkedLead?.id}
+                  propostaId={propostaSalva.current?.id}
+                  podeAnexarCaptura={currentUser.cargo === 'Administrador' || (!!currentUser.permissoes?.anexarDocumentos && !!currentUser.permissoes?.emitirPropostas)}
+                  salvandoVista={salvamentoEmCurso || salvarVistaPendente}
+                  onSalvarVista={levantamento => {
+                    setLevantamentoTelhado(levantamento);
+                    setModuloWp(levantamento.modulo.potenciaWp);
+                    if (levantamento.placas.length) setDadosTelhado(null);
+                    setSalvarVistaPendente(true);
+                  }}
+                  chaveMaps={config?.google_maps_browser_key}
+                  googleAtivo={config?.google_maps_ativo !== false}
+                  onAplicar={levantamento => {
+                    setLevantamentoTelhado(levantamento);
+                    setModuloWp(levantamento.modulo.potenciaWp);
+                    setDadosTelhado(null);
+                    showToast('Levantamento aplicado', 'success', 'Potência e geração recalculadas. Confira os equipamentos do kit.');
+                  }}
+                />
+              </div>
+            )}
+          </section>
+
           {/* Section 2: Dimensionamento do sistema */}
-          <div id="proposta-etapa-2" role="region" aria-labelledby="proposta-etapa-2-titulo" tabIndex={-1} hidden={secaoVisivel !== 2} className="proposta-secao proposta-campos proposta-cartao space-y-3">
+          <div id={ETAPA.sistema} role="region" aria-labelledby="proposta-etapa-2-titulo" tabIndex={-1} hidden={secaoVisivel !== ETAPA.sistema} className="proposta-secao proposta-campos proposta-cartao space-y-3">
             <CabecalhoSecaoProposta id="proposta-etapa-2-titulo" titulo="Dimensionamento do sistema" icone={Sun} acao={
-              <div className="proposta-modo flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
+              <div className="proposta-modo flex min-w-0 flex-wrap items-center justify-end gap-x-1.5 gap-y-1">
                 <div className="flex items-center gap-0.5">
                   <span className="text-xs font-semibold text-slate-600">Calculado por:</span>
                   <DicaProposta assunto="o modo de cálculo" texto="Equipamentos instalados usa a quantidade do levantamento ou do kit. Demanda de consumo estima o sistema pelo consumo." />
@@ -1201,7 +1402,7 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
                   aria-label="Cálculo por equipamentos instalados"
                   aria-checked={porEquipamentos}
                   aria-describedby={porEquipamentos ? undefined : idCampos + '-modo-demanda'}
-                  className="group inline-flex min-w-0 items-center gap-2 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-left leading-tight hover:border-[#004276]"
+                  className="group inline-flex min-w-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2 py-1 text-left leading-tight hover:border-[#004276]"
                   onClick={() => {
                     setEntradaSolar(prev => ({ ...prev, modo: prev.modo === 'tecnico' ? 'excel' : 'tecnico' }));
                     if (legado) setRevisaoConfirmada(false);
@@ -1395,7 +1596,53 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
               confirmado={revisaoConfirmada}
               anterior={propostaExistente}
               onConfirmar={() => setRevisaoConfirmada(true)}
-              ativo={secaoVisivel === 2}
+              offGrid={!entradaSolar.offGrid || trocandoOffGrid ? (
+                <SelecionarDimensionamentoOffGrid
+                  onNovo={() => {
+                    setEntradaSolar(prev => ({ ...prev, offGrid: OFF_GRID_VAZIO, origemOffGrid: undefined }));
+                    setTrocandoOffGrid(false);
+                  }}
+                  onSelecionar={({ id, titulo, dados }) => {
+                    const { irradiacaoSolar, potenciaModuloWp, perdasSistema } = dados.config;
+                    const hspMensal = Array(12).fill(irradiacaoSolar);
+                    setEntradaSolar(prev => ({
+                      ...prev,
+                      offGrid: {
+                        equipamentos: preencherTensaoOffGrid(dados.equipamentos),
+                        config: parametrosEspecificosOffGrid(dados.config),
+                      },
+                      hspMensal,
+                      origemOffGrid: { id, titulo, importadoEm: new Date().toISOString() },
+                    }));
+                    setHsp(irradiacaoSolar);
+                    setModuloWp(potenciaModuloWp);
+                    setPerdasPct(perdasSistema);
+                    if (legado) setRevisaoConfirmada(false);
+                    setTrocandoOffGrid(false);
+                  }}
+                  onCancelar={entradaSolar.offGrid ? () => setTrocandoOffGrid(false) : undefined}
+                />
+              ) : (
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-slate-700">{entradaSolar.origemOffGrid?.titulo ?? 'Dimensionamento desta proposta'}</span>
+                    <button type="button" disabled={cadastrandoOffGrid} onClick={() => setTrocandoOffGrid(true)}
+                      className="rounded-lg border border-slate-200 px-3 py-2 font-bold text-[#004276] hover:bg-blue-50">
+                      Trocar dimensionamento
+                    </button>
+                  </div>
+                  <PropostaOffGridCampos
+                    dados={offGrid}
+                    onChange={dados => setEntradaSolar(prev => ({ ...prev, offGrid: dados }))}
+                    onAplicar={aplicarOffGrid}
+                    erro={erroOffGrid}
+                    impedimentoAplicar={impedimentoAplicarOffGrid}
+                    onCadastrar={entradaSolar.origemOffGrid ? undefined : titulo => void cadastrarOffGrid(titulo)}
+                    impedimentoCadastro={impedimentoCadastroOffGrid}
+                    cadastrando={cadastrandoOffGrid}
+                  />
+                </div>
+              )}
               conta={(
                 <div className="space-y-3">
                   <div>
@@ -1450,97 +1697,8 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
             />
           </div>
 
-          {/* Telhado por satélite */}
-          <div id="proposta-telhado" role="region" aria-labelledby="proposta-telhado-titulo" hidden={secaoVisivel !== 2} className="proposta-secao proposta-cartao space-y-3">
-            <CabecalhoSecaoProposta id="proposta-telhado-titulo" titulo="Levantamento do telhado" descricao="Imagem de satélite, medição do telhado e distribuição dos módulos." icone={MapPin} acao={levantamentoTelhado && <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">{levantamentoTelhado.placas.length} módulos aplicados</span>} />
-
-            {editando && dadosTelhado && (
-              <div className="bg-blue-50/70 border border-blue-100 rounded-xl p-2.5 text-xs font-medium text-[#004276]">
-                O layout de telhado gravado nesta proposta foi mantido e sai no PDF. Buscar novamente substitui o desenho atual.
-              </div>
-            )}
-
-            <p className="text-xs text-slate-500 leading-relaxed">
-              Busque a imagem de satélite ou importe uma imagem própria para medir o telhado, simular a luz solar e distribuir os módulos.
-            </p>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                className="min-h-11 bg-[#004276] hover:bg-[#003159] text-white rounded-xl px-4 py-2.5 font-bold text-sm shadow-xs transition flex items-center gap-2"
-                onClick={() => setEditorManualAberto(true)}
-              >
-                <MapPinned className="w-3.5 h-3.5" />
-                {levantamentoTelhado ? 'Editar levantamento do telhado' : 'Abrir levantamento do telhado'}
-              </button>
-
-              {levantamentoTelhado && (
-                <button
-                  type="button"
-                  className="min-h-11 text-sm text-rose-700 hover:text-rose-800 font-semibold underline px-3 py-2"
-                  onClick={() => setLevantamentoTelhado(undefined)}
-                >
-                  Remover levantamento
-                </button>
-              )}
-            </div>
-
-            {levantamentoTelhado && (
-              <div className="mt-2 space-y-2 border-t border-slate-100 pt-2 text-xs">
-                {!editorManualAberto && (
-                  <PreviaLevantamento
-                    key={JSON.stringify(levantamentoTelhado.vistaGoogle)}
-                    dados={levantamentoTelhado}
-                    propostaId={propostaSalva.current?.id}
-                    chave={config?.google_maps_browser_key}
-                    googleAtivo={config?.google_maps_ativo !== false}
-                  />
-                )}
-                <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700">
-                  <div>
-                    <strong>{levantamentoTelhado.placas.length} módulos</strong> · {areaSuperficie(levantamentoTelhado).toFixed(1)} m² de superfície · {levantamentoTelhado.modulo.modelo} ({levantamentoTelhado.modulo.potenciaWp} Wp)
-                  </div>
-                  <span className="text-xs text-slate-600">Potência recalculada pela quantidade do levantamento</span>
-                </div>
-              </div>
-            )}
-
-            {editorManualAberto && (
-              <LevantamentoManual
-                valor={levantamentoTelhado}
-                potenciaWp={moduloWp}
-                hsp={hsp}
-                perdasPct={perdasPct}
-                alvo={modulosQtdCalculada}
-                enderecoBusca={consultaAuto || [formatarEnderecoComNumero(endereco, numeroEndereco), cidade, cep].filter(Boolean).join(', ')}
-                coordenadaInicial={coordenadaLead ?? undefined}
-                leadId={linkedLead?.id}
-                propostaId={propostaSalva.current?.id}
-                podeAnexarCaptura={currentUser.cargo === 'Administrador' || (!!currentUser.permissoes?.anexarDocumentos && !!currentUser.permissoes?.emitirPropostas)}
-                salvandoVista={salvamentoEmCurso || salvarVistaPendente}
-                onSalvarVista={(l, manterAberto = true) => {
-                  manterEditorCaptura.current = manterAberto;
-                  setLevantamentoTelhado(l);
-                  setModuloWp(l.modulo.potenciaWp);
-                  if (l.placas.length) setDadosTelhado(null);
-                  setSalvarVistaPendente(true);
-                }}
-                chaveMaps={config?.google_maps_browser_key}
-                googleAtivo={config?.google_maps_ativo !== false}
-                onCancelar={() => setEditorManualAberto(false)}
-                onAplicar={l => {
-                  setLevantamentoTelhado(l);
-                  setModuloWp(l.modulo.potenciaWp);
-                  setDadosTelhado(null);
-                  setEditorManualAberto(false);
-                  showToast('Levantamento aplicado', 'success', 'Potência e geração recalculadas. Confira os equipamentos do kit.');
-                }}
-              />
-            )}
-          </div>
-
           {/* Section 3: Kit de equipamentos e serviços */}
-          <div id="proposta-etapa-3" role="region" aria-labelledby="proposta-etapa-3-titulo" tabIndex={-1} hidden={secaoVisivel !== 3} className="proposta-secao proposta-campos proposta-cartao space-y-3">
+          <div id={ETAPA.kit} role="region" aria-labelledby="proposta-etapa-3-titulo" tabIndex={-1} hidden={secaoVisivel !== ETAPA.kit} className="proposta-secao proposta-campos proposta-cartao space-y-3">
             <CabecalhoSecaoProposta id="proposta-etapa-3-titulo" titulo="Equipamentos e serviços" descricao="Composição do sistema e valores incluídos no investimento." icone={Boxes} acao={<button type="button" onClick={() => { setAbaCatalogo(kits.length > 0 ? 'kit' : 'produto'); setIsAddItemOpen(true); }} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm font-bold text-[#004276] transition hover:bg-blue-100"><Plus className="h-4 w-4" aria-hidden="true" />Adicionar item</button>} />
 
             {/* Tabela do Kit */}
@@ -1691,7 +1849,7 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
           </div>
 
           {/* Section 4: Forma de pagamento */}
-          <div id="proposta-etapa-4" role="region" aria-labelledby="proposta-etapa-4-titulo" tabIndex={-1} hidden={secaoVisivel !== 4} className="proposta-secao proposta-campos proposta-cartao space-y-3">
+          <div id={ETAPA.pagamento} role="region" aria-labelledby="proposta-etapa-4-titulo" tabIndex={-1} hidden={secaoVisivel !== ETAPA.pagamento} className="proposta-secao proposta-campos proposta-cartao space-y-3">
             <CabecalhoSecaoProposta id="proposta-etapa-4-titulo" titulo="Modalidades de pagamento" descricao="Configure os valores e as condições que serão apresentados na proposta." icone={CreditCard} />
 
             {/* Segmented Selector */}
@@ -1943,7 +2101,7 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
           </div>
 
           {/* Section 5: Observações & Personalização do PDF */}
-          <div id="proposta-etapa-5" tabIndex={-1} role="region" aria-label="Documento da proposta" hidden={secaoVisivel !== 5} className="proposta-campos">
+          <div id={ETAPA.documento} tabIndex={-1} role="region" aria-label="Documento da proposta" hidden={secaoVisivel !== ETAPA.documento} className="proposta-campos">
             <PropostaDocumentoCampos
               garantias={garantiasEquipamentos}
               onGarantiasChange={valor => {
@@ -1969,14 +2127,14 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
           </div>
 
           <div className="proposta-rodape-etapa">
-            {secaoVisivel > 1 && (
-              <button type="button" onClick={() => abrirEtapa(secaoVisivel - 1)} className="proposta-acao proposta-acao-secundaria">
+            {indiceEtapa > 0 && (
+              <button type="button" onClick={() => abrirEtapa(PASSOS[indiceEtapa - 1].id)} className="proposta-acao proposta-acao-secundaria">
                 <ChevronLeft className="size-4 shrink-0" aria-hidden="true" />
                 Voltar
               </button>
             )}
-            {secaoVisivel < PASSOS.length && (
-              <button type="button" onClick={() => abrirEtapa(secaoVisivel + 1)} className="proposta-acao proposta-acao-primaria ml-auto">
+            {indiceEtapa < PASSOS.length - 1 && (
+              <button type="button" onClick={() => abrirEtapa(PASSOS[indiceEtapa + 1].id)} className="proposta-acao proposta-acao-primaria ml-auto">
                 Próximo
                 <ChevronRight className="size-4 shrink-0" aria-hidden="true" />
               </button>
@@ -1984,7 +2142,7 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
           </div>
         </div>
 
-        <aside aria-labelledby="proposta-resumo-titulo" className="proposta-resumo min-w-0 space-y-2.5">
+        <aside hidden={secaoVisivel === ETAPA.telhado} aria-labelledby="proposta-resumo-titulo" className="proposta-resumo min-w-0 space-y-2.5">
           <div className="rounded-xl bg-[#004276] p-4 text-white">
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
               <h2 id="proposta-resumo-titulo" className="text-sm font-semibold">Resumo da proposta</h2>
@@ -2025,6 +2183,15 @@ export const ProposalCalculatorView: React.FC<ProposalCalculatorViewProps> = ({
               </p>
             )}
           </div>
+
+          <DimensionamentoOffGrid
+            resultado={parametrosSistemaValidos ? dimensionamentoOffGrid : undefined}
+            config={configOffGrid}
+            vazio={erroOffGrid ? 'Revise os dados da aba Off-grid.'
+              : !entradaSolar.offGrid ? 'Selecione ou cadastre um dimensionamento na aba Off-grid.'
+              : !dimensionamentoOffGrid ? 'Informe as cargas críticas na aba Off-grid para calcular.'
+              : 'Informe HSP, potência do módulo e perdas válidos em Dimensionamento do sistema.'}
+          />
 
           {/* Card "Economia estimada" */}
           <div className="proposta-cartao space-y-2.5">

@@ -1,4 +1,5 @@
 import { calcularCobrancaFioB, type CobrancaFioB, type PremissasFioB } from './fioB.js';
+import type { EntradasOffGridProposta } from './offGrid.js';
 
 export const MAX_MODULOS_PROPOSTA = 2_147_483_647;
 
@@ -25,6 +26,7 @@ export interface EntradaSolar {
   manutencaoAnual: number; reajusteManutencaoPct: number; trocaInversorAno: number; trocaInversorValor: number;
   poupancaMesPct: number; geracaoAnualExcel: number;
   origemOffGrid?: { id: string; titulo: string; importadoEm: string };
+  offGrid?: EntradasOffGridProposta;
 }
 export function entradaSolarZerada(): EntradaSolar {
   return { modo: 'tecnico', anoInicial: Number(new Intl.DateTimeFormat('en', {timeZone:'America/Sao_Paulo',year:'numeric'}).format(new Date())),
