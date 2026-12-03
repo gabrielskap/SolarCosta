@@ -5,7 +5,6 @@ import { DicaProposta } from './DicaProposta';
 
 const ABAS = [
   ['offgrid', 'Off-grid'],
-  ['resultados', 'Resultados'],
   ['ucs', 'Consumo mensal'],
   ['hsp', 'HSP mensal'],
   ['parametros', 'Parâmetros'],
@@ -63,6 +62,35 @@ export function PropostaPremissas({
 
   return (
     <section aria-labelledby={idPremissas + '-titulo'} className="@container min-w-0 space-y-2.5 border-t border-slate-200 pt-3 text-sm">
+      {resultado.completo && (
+        <div role="group" aria-label="Resultados do cálculo" className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg bg-slate-50 px-3 py-2.5 text-xs @min-[35rem]:grid-cols-3">
+          <div>
+            <span className="text-slate-600 block uppercase text-xs font-bold">Sem solar</span>
+            <span className="font-bold text-slate-800">R$ {resultado.contaSemSolar.toFixed(2)}/mês</span>
+          </div>
+          <div>
+            <span className="text-slate-600 block uppercase text-xs font-bold">Com solar (sem parcelas)</span>
+            <span className="font-bold text-slate-800">R$ {resultado.contaComSolar.toFixed(2)}/mês</span>
+          </div>
+          <div>
+            <span className="text-slate-600 block uppercase text-xs font-bold">Economia operacional</span>
+            <span className="font-bold text-emerald-700">R$ {resultado.economiaOperacional.toFixed(2)}/mês</span>
+          </div>
+          <div>
+            <span className="text-slate-600 block uppercase text-xs font-bold">Economia após parcelas</span>
+            <span className="font-bold text-emerald-700">R$ {resultado.economiaMensal.toFixed(2)}/mês</span>
+          </div>
+          <div>
+            <span className="text-slate-600 block uppercase text-xs font-bold">Valor da geração</span>
+            <span className="font-bold text-slate-800">R$ {resultado.valorGeracaoMensal.toFixed(2)}/mês</span>
+          </div>
+          <div>
+            <span className="text-slate-600 block uppercase text-xs font-bold">Módulos antes de arredondar</span>
+            <span className="font-bold text-slate-800">{resultado.quantidadeCalculada.toFixed(3)} un</span>
+          </div>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id={idPremissas + '-titulo'} className="flex items-center gap-2 font-bold text-[#004276]">
           <Sliders className="size-4" aria-hidden="true" />
@@ -114,7 +142,7 @@ export function PropostaPremissas({
         ))}
       </nav>
 
-      <div id={idPremissas + '-painel'} hidden={abaAtiva === 'resultados' && !resultado.completo}>
+      <div id={idPremissas + '-painel'}>
         {abaAtiva === 'conta' && conta}
 
         {/* Aba UCs */}
@@ -274,34 +302,6 @@ export function PropostaPremissas({
 
         {abaAtiva === 'offgrid' && offGrid}
 
-        {abaAtiva === 'resultados' && resultado.completo && (
-          <div className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg bg-slate-50 px-3 py-2.5 text-xs @min-[35rem]:grid-cols-3">
-            <div>
-              <span className="text-slate-600 block uppercase text-xs font-bold">Sem solar</span>
-              <span className="font-bold text-slate-800">R$ {resultado.contaSemSolar.toFixed(2)}/mês</span>
-            </div>
-            <div>
-              <span className="text-slate-600 block uppercase text-xs font-bold">Com solar (sem parcelas)</span>
-              <span className="font-bold text-slate-800">R$ {resultado.contaComSolar.toFixed(2)}/mês</span>
-            </div>
-            <div>
-              <span className="text-slate-600 block uppercase text-xs font-bold">Economia operacional</span>
-              <span className="font-bold text-emerald-700">R$ {resultado.economiaOperacional.toFixed(2)}/mês</span>
-            </div>
-            <div>
-              <span className="text-slate-600 block uppercase text-xs font-bold">Economia após parcelas</span>
-              <span className="font-bold text-emerald-700">R$ {resultado.economiaMensal.toFixed(2)}/mês</span>
-            </div>
-            <div>
-              <span className="text-slate-600 block uppercase text-xs font-bold">Valor da geração</span>
-              <span className="font-bold text-slate-800">R$ {resultado.valorGeracaoMensal.toFixed(2)}/mês</span>
-            </div>
-            <div>
-              <span className="text-slate-600 block uppercase text-xs font-bold">Módulos antes de arredondar</span>
-              <span className="font-bold text-slate-800">{resultado.quantidadeCalculada.toFixed(3)} un</span>
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Resumo ou Avisos de validação */}

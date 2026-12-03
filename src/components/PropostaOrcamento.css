@@ -217,7 +217,7 @@
   .proposta-orcamento .proposta-abas-sistema { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @container (min-width: 42rem) {
-  .proposta-orcamento .proposta-abas-sistema { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .proposta-orcamento .proposta-abas-sistema { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
 .proposta-orcamento .proposta-campos button:not(.proposta-botao-icone) {
   min-height: 2.25rem;
