@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
     "dev:server": "npm --prefix server run dev",
-    "dev:all": "concurrently -n 'front,api' -c 'cyan,magenta' \"npm run dev\" \"npm run dev:server\"",
+    "dev:all": "concurrently -n front,api -c cyan,magenta \"npm run dev\" \"npm run dev:server\"",
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",

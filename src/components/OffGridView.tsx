@@ -249,7 +249,6 @@ export function OffGridView({ podeSalvar = true }: { podeSalvar?: boolean }) {
   const [alterado, setAlterado] = useState(false);
   const [restaurar, setRestaurar] = useState(false);
   const [buscaLista, setBuscaLista] = useState('');
-  const [abaConfig, setAbaConfig] = useState<'bateria' | 'solar'>('bateria');
   const [simulacaoExcluindo, setSimulacaoExcluindo] = useState<{ id: string; titulo: string } | null>(null);
 
   const atualizar = (patch: Partial<DadosOffGrid>) => {
@@ -1070,228 +1069,205 @@ export function OffGridView({ podeSalvar = true }: { podeSalvar?: boolean }) {
                 </span>
                 <h2 className="text-xs font-bold text-slate-800 uppercase tracking-wider">Parâmetros Técnicos</h2>
               </div>
+            </div>
 
-              {/* Botões alternadores Bateria / Solar */}
-              <div className="flex p-0.5 rounded-lg bg-slate-100 border border-slate-200 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setAbaConfig('bateria')}
-                  className={`flex items-center gap-1 px-2.5 py-1 rounded-md font-medium text-[11px] transition ${
-                    abaConfig === 'bateria' ? 'bg-white text-[#004276] shadow-xs' : 'text-slate-500 hover:text-slate-800'
-                  }`}
-                >
-                  <BatteryCharging className="w-3 h-3" />
-                  <span>Banco de Baterias</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAbaConfig('solar')}
-                  className={`flex items-center gap-1 px-2.5 py-1 rounded-md font-medium text-[11px] transition ${
-                    abaConfig === 'solar' ? 'bg-white text-[#004276] shadow-xs' : 'text-slate-500 hover:text-slate-800'
-                  }`}
-                >
-                  <Sun className="w-3 h-3" />
-                  <span>Arranjo Solar</span>
-                </button>
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-sky-50/60 p-2.5 rounded-lg border border-sky-100 text-xs">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-sky-700" />
+                  <div>
+                    <h3 className="font-semibold text-sky-950">Banco de Baterias</h3>
+                    <p className="text-[11px] text-sky-800">Baterias Lítio LiFePO4</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 text-[11px] text-slate-500">
+                  <span>Tensão nominal:</span>
+                  {[12, 24, 48].map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => atualizar({ config: { ...dados.config, tensaoBateria: v } })}
+                      className={`px-2 py-0.5 rounded font-semibold transition ${
+                        dados.config.tensaoBateria === v
+                          ? 'bg-[#004276] text-white'
+                          : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      {v}V
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                    Tensão do Banco (V)
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min="0.01"
+                    step="any"
+                    className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white font-medium"
+                    value={dados.config.tensaoBateria}
+                    onChange={(e) => atualizar({ config: { ...dados.config, tensaoBateria: e.target.valueAsNumber } })}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                    Capacidade Unitária (Ah)
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min="0.01"
+                    step="any"
+                    className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white font-medium"
+                    value={dados.config.capacidadeBateriaAh}
+                    onChange={(e) => atualizar({ config: { ...dados.config, capacidadeBateriaAh: e.target.valueAsNumber } })}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                    Prof. Descarga DoD (%)
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    max="100"
+                    step="any"
+                    className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white font-medium"
+                    value={dados.config.profundidadeDescarga}
+                    onChange={(e) => atualizar({ config: { ...dados.config, profundidadeDescarga: e.target.valueAsNumber } })}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                    Eficiência Inversor (%)
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    max="100"
+                    step="any"
+                    className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white font-medium"
+                    value={dados.config.eficienciaInversor}
+                    onChange={(e) => atualizar({ config: { ...dados.config, eficienciaInversor: e.target.valueAsNumber } })}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                    Eficiência Carga (%)
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    max="100"
+                    step="any"
+                    className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white font-medium"
+                    value={dados.config.eficienciaCarga}
+                    onChange={(e) => atualizar({ config: { ...dados.config, eficienciaCarga: e.target.valueAsNumber } })}
+                  />
+                </div>
               </div>
             </div>
 
-            {abaConfig === 'bateria' ? (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 bg-sky-50/60 p-2.5 rounded-lg border border-sky-100 text-xs">
-                  <div className="flex items-center gap-2">
-                    <ShieldCheck className="w-4 h-4 text-sky-700" />
-                    <span className="font-semibold text-sky-950">Baterias Lítio LiFePO4</span>
-                  </div>
-                  <div className="flex items-center gap-1 text-[11px] text-slate-500">
-                    <span>Tensão nominal:</span>
-                    {[12, 24, 48].map((v) => (
-                      <button
-                        key={v}
-                        type="button"
-                        onClick={() => atualizar({ config: { ...dados.config, tensaoBateria: v } })}
-                        className={`px-2 py-0.5 rounded font-semibold transition ${
-                          dados.config.tensaoBateria === v
-                            ? 'bg-[#004276] text-white'
-                            : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-                        }`}
-                      >
-                        {v}V
-                      </button>
-                    ))}
-                  </div>
+            <div className="space-y-3 border-t border-slate-100 pt-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-50/60 p-2.5 rounded-lg border border-amber-100 text-xs">
+                <div className="flex items-center gap-2">
+                  <Sun className="w-4 h-4 text-amber-600" />
+                  <h3 className="font-semibold text-amber-950">Arranjo Solar</h3>
                 </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                  <div>
-                    <label className="block text-[10px] font-semibold text-slate-600 mb-1">
-                      Tensão do Banco (V)
-                    </label>
-                    <input
-                      type="number"
-                      required
-                      min="0.01"
-                      step="any"
-                      className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white font-medium"
-                      value={dados.config.tensaoBateria}
-                      onChange={(e) => atualizar({ config: { ...dados.config, tensaoBateria: e.target.valueAsNumber } })}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] font-semibold text-slate-600 mb-1">
-                      Capacidade Unitária (Ah)
-                    </label>
-                    <input
-                      type="number"
-                      required
-                      min="0.01"
-                      step="any"
-                      className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white font-medium"
-                      value={dados.config.capacidadeBateriaAh}
-                      onChange={(e) => atualizar({ config: { ...dados.config, capacidadeBateriaAh: e.target.valueAsNumber } })}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] font-semibold text-slate-600 mb-1">
-                      Prof. Descarga DoD (%)
-                    </label>
-                    <input
-                      type="number"
-                      required
-                      min="1"
-                      max="100"
-                      step="any"
-                      className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white font-medium"
-                      value={dados.config.profundidadeDescarga}
-                      onChange={(e) => atualizar({ config: { ...dados.config, profundidadeDescarga: e.target.valueAsNumber } })}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] font-semibold text-slate-600 mb-1">
-                      Eficiência Inversor (%)
-                    </label>
-                    <input
-                      type="number"
-                      required
-                      min="1"
-                      max="100"
-                      step="any"
-                      className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white font-medium"
-                      value={dados.config.eficienciaInversor}
-                      onChange={(e) => atualizar({ config: { ...dados.config, eficienciaInversor: e.target.valueAsNumber } })}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] font-semibold text-slate-600 mb-1">
-                      Eficiência Carga (%)
-                    </label>
-                    <input
-                      type="number"
-                      required
-                      min="1"
-                      max="100"
-                      step="any"
-                      className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white font-medium"
-                      value={dados.config.eficienciaCarga}
-                      onChange={(e) => atualizar({ config: { ...dados.config, eficienciaCarga: e.target.valueAsNumber } })}
-                    />
-                  </div>
+                <div className="flex items-center gap-1 text-[11px] text-slate-500">
+                  <span>Módulo Wp:</span>
+                  {[550, 610, 650].map((w) => (
+                    <button
+                      key={w}
+                      type="button"
+                      onClick={() => atualizar({ config: { ...dados.config, potenciaModuloWp: w } })}
+                      className={`px-2 py-0.5 rounded font-semibold transition ${
+                        dados.config.potenciaModuloWp === w
+                          ? 'bg-amber-600 text-white'
+                          : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      {w}Wp
+                    </button>
+                  ))}
                 </div>
               </div>
-            ) : (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-50/60 p-2.5 rounded-lg border border-amber-100 text-xs">
-                  <div className="flex items-center gap-2">
-                    <Sun className="w-4 h-4 text-amber-600" />
-                    <span className="font-semibold text-amber-950">Módulos & Radiação Solar</span>
-                  </div>
-                  <div className="flex items-center gap-1 text-[11px] text-slate-500">
-                    <span>Módulo Wp:</span>
-                    {[550, 610, 650].map((w) => (
-                      <button
-                        key={w}
-                        type="button"
-                        onClick={() => atualizar({ config: { ...dados.config, potenciaModuloWp: w } })}
-                        className={`px-2 py-0.5 rounded font-semibold transition ${
-                          dados.config.potenciaModuloWp === w
-                            ? 'bg-amber-600 text-white'
-                            : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-                        }`}
-                      >
-                        {w}Wp
-                      </button>
-                    ))}
-                  </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                    Potência Módulo (Wp)
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    step="any"
+                    className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white font-medium"
+                    value={dados.config.potenciaModuloWp}
+                    onChange={(e) => atualizar({ config: { ...dados.config, potenciaModuloWp: e.target.valueAsNumber } })}
+                  />
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  <div>
-                    <label className="block text-[10px] font-semibold text-slate-600 mb-1">
-                      Potência Módulo (Wp)
-                    </label>
-                    <input
-                      type="number"
-                      required
-                      min="1"
-                      step="any"
-                      className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white font-medium"
-                      value={dados.config.potenciaModuloWp}
-                      onChange={(e) => atualizar({ config: { ...dados.config, potenciaModuloWp: e.target.valueAsNumber } })}
-                    />
-                  </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                    Irradiação HSP (h/dia)
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min="0.01"
+                    step="any"
+                    className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white font-medium"
+                    value={dados.config.irradiacaoSolar}
+                    onChange={(e) => atualizar({ config: { ...dados.config, irradiacaoSolar: e.target.valueAsNumber } })}
+                  />
+                </div>
 
-                  <div>
-                    <label className="block text-[10px] font-semibold text-slate-600 mb-1">
-                      Irradiação HSP (h/dia)
-                    </label>
-                    <input
-                      type="number"
-                      required
-                      min="0.01"
-                      step="any"
-                      className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white font-medium"
-                      value={dados.config.irradiacaoSolar}
-                      onChange={(e) => atualizar({ config: { ...dados.config, irradiacaoSolar: e.target.valueAsNumber } })}
-                    />
-                  </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                    Perdas Sistema (%)
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min="0"
+                    max="99.99"
+                    step="any"
+                    className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white font-medium"
+                    value={dados.config.perdasSistema}
+                    onChange={(e) => atualizar({ config: { ...dados.config, perdasSistema: e.target.valueAsNumber } })}
+                  />
+                </div>
 
-                  <div>
-                    <label className="block text-[10px] font-semibold text-slate-600 mb-1">
-                      Perdas Sistema (%)
-                    </label>
-                    <input
-                      type="number"
-                      required
-                      min="0"
-                      max="99.99"
-                      step="any"
-                      className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white font-medium"
-                      value={dados.config.perdasSistema}
-                      onChange={(e) => atualizar({ config: { ...dados.config, perdasSistema: e.target.valueAsNumber } })}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] font-semibold text-slate-600 mb-1">
-                      Fator Dias (D)
-                    </label>
-                    <input
-                      type="number"
-                      required
-                      min="0.01"
-                      step="any"
-                      className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white font-medium"
-                      value={dados.config.fatorDias}
-                      onChange={(e) => atualizar({ config: { ...dados.config, fatorDias: e.target.valueAsNumber } })}
-                    />
-                  </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                    Fator Dias (D)
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min="0.01"
+                    step="any"
+                    className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white font-medium"
+                    value={dados.config.fatorDias}
+                    onChange={(e) => atualizar({ config: { ...dados.config, fatorDias: e.target.valueAsNumber } })}
+                  />
                 </div>
               </div>
-            )}
+            </div>
           </section>
         </div>
 
