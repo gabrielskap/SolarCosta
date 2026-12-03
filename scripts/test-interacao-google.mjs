@@ -147,7 +147,7 @@ const existentes=objetos.filter(o=>!o.removido);
 edicao.dados.placas=[...edicao.dados.placas,{...edicao.dados.placas[0],id:'placa-2'}];
 effects[19]();
 assert(existentes.every(o=>!o.removido),'inserção preserva os objetos já renderizados');
-assert.equal(objetos.filter(o=>!o.removido).length,existentes.length+1);
+assert.equal(objetos.filter(o=>!o.removido).length,existentes.length+2);
 limparCamadas();
 class FormaSatelite extends Forma {
   constructor(options){super(options);objetos.push(this);}
@@ -161,7 +161,7 @@ let opcoes;mapa.setOptions=o=>{opcoes=o;};
 edicao.ferramenta='placa';
 module.exports.useDesenhoGoogle({mapa},'satelite',edicao);
 effects[21]();
-assert.deepEqual({...opcoes},{draggable:false,disableDoubleClickZoom:true},'satélite não arrasta nem aproxima por duplo clique em edição');
+assert.deepEqual({...opcoes},{draggable:false,disableDoubleClickZoom:true,gestureHandling:'none',keyboardShortcuts:false},'satélite não arrasta nem aproxima por duplo clique em edição');
 const limparSatelite=effects[22]();
 const agua2d=objetos.find(o=>o.options.fillColor==='#0284c7');
 const placa2d=objetos.find(o=>o.options.fillColor==='#1e3a8a');
@@ -169,3 +169,29 @@ assert(placa2d.options.zIndex>agua2d.options.zIndex,'satélite também mantém p
 assert.equal(placa2d.options.fillOpacity,1,'placas do satélite são opacas');
 limparSatelite();
 console.log('OK: coordenadas 2D/3D, câmera em movimento, arrasto, duplicação, navegação e limpeza.');
+
+const inicioTeste=effects.length;
+const cameraInicial={center:{lat:-19.85,lng:-43.97,altitude:800},heading:30,tilt:45,range:60};
+Object.assign(mapa,cameraInicial,{setPointerCapture(){},getBoundingClientRect(){return {left:0,top:0,width:800,height:600};}});
+let movimento;
+edicao.onArrastarPlaca=(id,delta)=>{movimento={id,delta};};
+edicao.placasSelecionadas=['placa-1'];
+edicao.ferramenta='mover';
+module.exports.useDesenhoGoogle({mapa,biblioteca},'3d',edicao);
+const desmontarGestos=effects[inicioTeste]();
+const desmontarFormas=effects[inicioTeste+2]();
+const modulo3d=objetos.find(o=>!o.removido && o.listeners.has('gmp-pointerover'));
+modulo3d.listeners.get('gmp-pointerover')({});
+let entregueAoMapa=true;
+emitir('pointerdown',{button:0,isPrimary:true,pointerId:8,clientX:220,clientY:200,composedPath:()=>[],preventDefault(){},stopPropagation(){entregueAoMapa=false;}});
+assert.equal(entregueAoMapa,false,'o mapa não inicia pan ao agarrar uma placa');
+emitir('pointermove',{pointerId:8,clientX:244,clientY:223});
+emitir('pointerup',{pointerId:8,clientX:245,clientY:223});
+assert.equal(movimento.id,'placa-1');
+assert(Math.hypot(movimento.delta.x,movimento.delta.y)>0);
+let rodaBloqueada=false;
+emitir('wheel',{preventDefault(){rodaBloqueada=true;}});
+assert(rodaBloqueada,'a roda não altera o enquadramento ao manusear placas');
+assert.deepEqual({center:mapa.center,heading:mapa.heading,tilt:mapa.tilt,range:mapa.range},cameraInicial);
+desmontarFormas();desmontarGestos();
+console.log('OK: arrasto em câmera inclinada, sem pan ou zoom durante o gesto.');

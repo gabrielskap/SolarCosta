@@ -6,6 +6,7 @@ import type {PontoLocal} from '../../utils/levantamentoTelhado';
 export function CanvasTelhado({largura,altura,resetKey,children,onPonto,expandido=false,interacao}:{
   largura:number;altura:number;resetKey?:string;children:React.ReactNode;onPonto?:(p:PontoLocal)=>void;expandido?:boolean;interacao?:string;
 }) {
+  const editandoPlacas=/^(placa|mover|remover)-/.test(interacao??'');
   const inicial=():CameraTelhado=>({zoom:1,centro:{x:largura/2,y:altura/2}});
   const [camera,setCamera]=useState<CameraTelhado>(inicial);
   const [navegar,setNavegar]=useState(false);
@@ -18,6 +19,7 @@ export function CanvasTelhado({largura,altura,resetKey,children,onPonto,expandid
   useEffect(()=>{
     const svg=ref.current;if(!svg||!onPonto)return;
     const roda=(e:WheelEvent)=>{
+      if(editandoPlacas)return;
       if (!e.ctrlKey && !e.metaKey) return;
       const matriz=svg.getScreenCTM();if(!matriz)return;
       e.preventDefault();
@@ -27,7 +29,7 @@ export function CanvasTelhado({largura,altura,resetKey,children,onPonto,expandid
     };
     svg.addEventListener('wheel',roda,{passive:false});
     return ()=>svg.removeEventListener('wheel',roda);
-  },[largura,altura,!!onPonto]);
+  },[largura,altura,!!onPonto,editandoPlacas]);
   const c=limitarCamera(camera,largura,altura),w=largura/c.zoom,h=altura/c.zoom;
   const aproximar=(fator:number)=>setCamera(atual=>aproximarCamera(atual,fator,atual.centro,largura,altura));
   const encerrar=(e:React.PointerEvent<SVGSVGElement>)=>{
@@ -46,7 +48,7 @@ export function CanvasTelhado({largura,altura,resetKey,children,onPonto,expandid
     </div>}
     <svg ref={ref} overflow="hidden" viewBox={`${c.centro.x-w/2} ${c.centro.y-h/2} ${w} ${h}`} role="img" aria-label="Planta do telhado em metros" className={expandido?'w-full flex-1 min-h-0':'w-full max-h-[560px]'} style={{aspectRatio:expandido?undefined:`${largura}/${altura}`,touchAction:onPonto?'none':undefined,maxHeight:expandido?undefined:onPonto?'48vh':undefined,cursor:onPonto?(arrastando?'grabbing':navegar?'grab':'crosshair'):undefined}}
       onPointerDown={e=>{
-        if(!onPonto||!(navegar||e.button===1||e.shiftKey)||e.button===2)return;
+        if(!onPonto||editandoPlacas||!(navegar||e.button===1||e.shiftKey)||e.button===2)return;
         const matriz=e.currentTarget.getScreenCTM();if(!matriz)return;
         e.preventDefault();ignorarClique.current=false;
         const inversa=matriz.inverse();

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { areaPoligono, areaSuperficie, cabe, distribuir, escalaSatelite, girarPlaca, inserirPlaca, moverPlaca, poligonoValido, sobrepoe, type LevantamentoTelhado } from '../src/utils/levantamentoTelhado.ts';
+import { areaPoligono, areaSuperficie, cabe, distribuir, escalaSatelite, girarPlaca, transformarSelecao, inserirPlaca, moverPlaca, poligonoValido, sobrepoe, type LevantamentoTelhado } from '../src/utils/levantamentoTelhado.ts';
 import {posicaoSolar,incidenciaDireta} from '../src/utils/posicaoSolar.ts';
 import {aproximarCamera,limitarCamera} from '../src/utils/cameraTelhado.ts';
 import { dimensionar } from '../src/utils/solar.ts';
@@ -82,3 +82,14 @@ original.pontos.forEach((p,i)=>{
 const borda=inserirPlaca(l,{x:0.85,y:4})!;
 assert.equal(girarPlaca({...l,placas:[borda]},borda.id,90),null);
 console.log('OK: giro em água inclinada, recuo, movimento e persistência da orientação.');
+
+const fileira={...l,placas:[inserirPlaca(l,{x:4,y:5})!,inserirPlaca(l,{x:5.05,y:5})!]};
+const ids=fileira.placas.map(p=>p.id);
+const conjunto=transformarSelecao(fileira,ids,{graus:90});
+assert(conjunto,'placas vizinhas giram juntas sem colidir entre si');
+assert(!sobrepoe(conjunto[0].pontos,conjunto[1].pontos));
+const cantoA=conjunto[0].pontos[0],cantoB=conjunto[1].pontos[0];
+assert(Math.abs(cantoB.x-cantoA.x)<1e-8 && Math.abs(cantoB.y-cantoA.y-1.05)<1e-8);
+assert(levantamentoTelhadoSchema.safeParse({...fileira,placas:conjunto}).success);
+assert.equal(transformarSelecao(fileira,ids,{destino:{x:-1,y:5}}),null);
+console.log('OK: rotação coletiva preserva o espaçamento e movimento inválido rejeita o lote.');

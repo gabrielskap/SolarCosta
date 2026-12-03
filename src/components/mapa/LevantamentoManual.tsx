@@ -52,12 +52,24 @@ export function FiguraLevantamento({ dados, onPonto, onRemover, onArrastarPlaca,
   }:undefined;
   const pontos=(p:PontoLocal[])=>p.map(v=>`${v.x},${v.y}`).join(' ');
   return <CanvasTelhado interacao={interacao} expandido={expandido} largura={dados.larguraM} altura={dados.alturaM} resetKey={sat?`${sat.latitude},${sat.longitude},${sat.zoom}`:dados.imagem} onPonto={onPonto?p=>{if(p.y<=dados.alturaM*(sat?0.94:1))onPonto(p);}:undefined}>
-    <defs><pattern id={`grade-${idFigura}`} width="1" height="1" patternUnits="userSpaceOnUse"><path d="M 1 0 L 0 0 0 1" fill="none" stroke="#cbd5e1" strokeWidth="0.02"/></pattern></defs>
+    <defs>
+      <linearGradient id={`silicio-${idFigura}`} x2="1" y2="1" gradientUnits="objectBoundingBox">
+        <stop stopColor="#144c99"/><stop offset="1" stopColor="#082e71"/>
+      </linearGradient>
+      <pattern id={`celulas-${idFigura}`} width=".2" height=".2" patternUnits="userSpaceOnUse">
+        <rect width=".2" height=".2" fill="#bdcbd8"/>
+        <rect x=".004" y=".003" width=".192" height=".194" rx=".018" fill={`url(#silicio-${idFigura})`}/>
+        <path d="M.068 .009V.191 M.132 .009V.191" stroke="#80a9da" strokeOpacity=".55" strokeWidth=".002"/>
+      </pattern>
+      <pattern id={`grade-${idFigura}`} width="1" height="1" patternUnits="userSpaceOnUse"><path d="M 1 0 L 0 0 0 1" fill="none" stroke="#cbd5e1" strokeWidth="0.02"/></pattern></defs>
     {imagem&&<image href={imagem} width={dados.larguraM} height={dados.alturaM} preserveAspectRatio="none" onError={()=>setFalha(true)}/>}
     <rect width={dados.larguraM} height={dados.alturaM} fill={`url(#grade-${idFigura})`} pointerEvents="none"/>
     {dados.aguas.map(a=><g key={a.id}><polygon points={pontos(a.pontos)} fill={sim?.mostrarIncidencia&&sol?`hsl(${220*(1-incidenciaDireta(sol.elevacao,sol.azimute,a.inclinacao,a.azimute))} 85% 50% / 0.5)`:'#38bdf833'} stroke="#0284c7" strokeWidth={Math.max(0.06,dados.larguraM/600)}/><text x={a.pontos[0].x} y={a.pontos[0].y} fontSize={dados.larguraM/55} fill="#075985">{a.nome}</text></g>)}
     {dados.obstaculos.map(o=><polygon key={o.id} points={pontos(o.pontos)} fill="#ef444466" stroke="#b91c1c" strokeWidth="0.06"/>)}
-    {dados.placas.map(p=><polygon key={p.id} points={pontos(p.pontos)} fill="#1e3a8a" stroke={placasSelecionadas?.includes(p.id)?'#f59e0b':'#93c5fd'} strokeWidth={placasSelecionadas?.includes(p.id)?0.12:0.025} style={{cursor:onArrastarPlaca?'grab':onRemover?'pointer':undefined}} data-placa={p.id}
+    {dados.placas.map(p=>{
+      const [a,b,,c]=p.pontos;
+      const matriz=[b.x-a.x,b.y-a.y,c.x-a.x,c.y-a.y,a.x,a.y].join(' ');
+      return <g key={p.id} data-placa={p.id} style={{cursor:onArrastarPlaca?'grab':onRemover?'pointer':undefined}}
       onPointerDown={e=>{
         if(!onArrastarPlaca||e.button!==0)return;
         const m=e.currentTarget.ownerSVGElement?.getScreenCTM();if(!m)return;
@@ -89,7 +101,12 @@ export function FiguraLevantamento({ dados, onPonto, onRemover, onArrastarPlaca,
       onClick={e=>{
         if(onRemover){e.stopPropagation();onRemover(p.id);}
         else if(onSelecionarPlaca){e.stopPropagation();if(!suprimirClique.current)onSelecionarPlaca(p.id,e.shiftKey);suprimirClique.current=false;}
-      }}/>)}
+      }}>
+      <polygon points={pontos(p.pontos)} fill="#1e3a8a" stroke={placasSelecionadas?.includes(p.id)?'#f59e0b':'#93c5fd'} strokeWidth={placasSelecionadas?.includes(p.id)?0.12:0.025}/>
+      <g transform={`matrix(${matriz})`} pointerEvents="none">
+        <rect x=".016" y=".016" width=".968" height=".968" fill={`url(#celulas-${idFigura})`}/>
+      </g></g>;
+    })}
     {sombras.length>0&&dados.aguas.filter(a=>a.inclinacao===0).map(a=><g key={`sombra-${a.id}`} pointerEvents="none"><defs><clipPath id={`${idFigura}-${a.id}`}><polygon points={pontos(a.pontos)}/></clipPath></defs><g clipPath={`url(#${idFigura}-${a.id})`} fill="#0f172a" fillOpacity="0.35">{sombras.map((p,i)=><polygon key={i} points={pontos(p)}/>)}</g></g>)}
     {rascunho.length>0&&<polyline points={pontos(rascunho)} fill="#fbbf2433" stroke="#d97706" strokeWidth={dados.larguraM/500}/>}
     {(pontosEditaveis??rascunho).map((p,i)=><circle key={i} cx={p.x} cy={p.y} r={dados.larguraM/135}
@@ -289,7 +306,7 @@ export function LevantamentoManual({valor,potenciaWp,hsp,perdasPct,alvo,onAplica
     atualizar({larguraM:d.larguraM*f,alturaM:d.alturaM*f,aguas:d.aguas.map(a=>({...a,pontos:a.pontos.map(escalar)})),obstaculos:d.obstaculos.map(o=>({...o,pontos:o.pontos.map(escalar)})),escalaConfirmada:true});setRascunho([]);
   };
   const gerar=()=>{
-    if(!d.modulo.produtoId&&!valor){setErro('Selecione uma placa cadastrada na aba Placas.');setAba('modulos');return;}
+    if(!d.modulo.placaId&&!d.modulo.produtoId&&!valor){setErro('Selecione uma placa cadastrada na aba Placas.');setAba('modulos');return;}
     if(!d.escalaConfirmada||!d.aguas.length){setErro('Confirme a escala e desenhe uma água antes de distribuir.');return;}
     const placas=distribuir(d,qtd,paisagem);atualizar({placas},false);
     if(placas.length<qtd)setErro(`Foram posicionados ${placas.length} dos ${qtd} módulos solicitados, respeitando contornos e recuos.`);
@@ -323,7 +340,7 @@ export function LevantamentoManual({valor,potenciaWp,hsp,perdasPct,alvo,onAplica
   };
   useEffect(()=>{setVertice(null);},[ferramenta,aguaSelecionada,revisaoFerramenta]);
   const pendenciaPlaca = !d.aguas.length ? 'Desenhe uma água e conclua o contorno antes de inserir placas.'
-    : !d.modulo.produtoId && !valor?.placas.length ? 'Selecione uma placa cadastrada na aba Placas.'
+    : !d.modulo.placaId && !d.modulo.produtoId && !valor?.placas.length ? 'Selecione uma placa cadastrada na aba Placas.'
     : !d.escalaConfirmada ? 'Confirme a escala na aba Dados antes de inserir placas.' : '';
   const abrirMoverPlaca=(id:string,adicionar=shiftPressionado.current)=>{
     setFerramenta('mover');setPlacasSelecionadas(ids=>adicionar?(ids.includes(id)?ids.filter(x=>x!==id):[...ids,id]):[id]);setAba('modulos');setErro('');
@@ -374,12 +391,20 @@ export function LevantamentoManual({valor,potenciaWp,hsp,perdasPct,alvo,onAplica
     if(!placas)return;
     atualizar({placas},false);
   };
-  const instrucao=ferramenta==='navegar'?'Clique em uma placa para mover ou girar. Arraste para navegar.':ferramenta==='placa'?(pendenciaPlaca || 'Clique onde deve ficar o centro da placa. Continue clicando para inserir outras.'):ferramenta==='calibrar'?'Marque dois pontos de uma distância conhecida.':ferramenta==='remover'?'Clique na placa que deseja remover.':ferramenta==='mover'?(placaSelecionada?'Shift + clique adiciona ou retira placas. Use os botões para girar ou clique no novo centro da primeira placa para mover a seleção.':'Clique na placa que deseja mover.'):'Marque os vértices; clique duas vezes no primeiro ponto verde para fechar ou pelo botão Concluir.';
+  const instrucao=ferramenta==='navegar'?'Clique em uma placa para mover ou girar. Arraste para navegar.':ferramenta==='placa'?(pendenciaPlaca || 'Clique onde deve ficar o centro da placa. Continue clicando para inserir outras.'):ferramenta==='calibrar'?'Marque dois pontos de uma distância conhecida.':ferramenta==='remover'?'Clique na placa que deseja remover.':ferramenta==='mover'?(placaSelecionada?'Shift + clique adiciona ou retira placas da seleção. Delete exclui as selecionadas. Use os botões para girar ou clique no novo centro da primeira placa para mover a seleção.':'Clique na placa que deseja mover.'):'Marque os vértices; clique duas vezes no primeiro ponto verde para fechar ou pelo botão Concluir.';
   return (
     <div tabIndex={-1} onPointerDownCapture={e=>{if(!(e.target as Element).closest('input,textarea,select,[contenteditable=true]'))e.currentTarget.focus({preventScroll:true});}} onKeyDown={e=>{
       if((e.target as Element).closest('input,textarea,select,[contenteditable=true]'))return;
       if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&e.key.toLowerCase()==='z'){e.preventDefault();e.stopPropagation();desfazer();}
-      if(e.key==='Delete'&&vertice!==null&&!e.repeat){e.preventDefault();editarVertice(vertice);}
+      if(e.key==='Delete'&&!e.repeat){
+        if(vertice!==null){e.preventDefault();editarVertice(vertice);}
+        else if((ferramenta==='mover'||ferramenta==='placa')&&placasSelecionadas.length){
+          e.preventDefault();e.stopPropagation();
+          const ids=new Set(placasSelecionadas);
+          atualizar({placas:d.placas.filter(p=>!ids.has(p.id))},false);
+          setPlacasSelecionadas([]);
+        }
+      }
     }} className="@container min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white">
       <div className="shrink-0 flex flex-wrap items-end gap-2 px-3 py-2 border-b bg-slate-50">
         <label className="w-full text-xs @min-[34rem]:w-auto @min-[34rem]:min-w-40 @min-[34rem]:flex-1">Endereço do imóvel<input className={campo} value={consulta} maxLength={300} onChange={e=>{setConsulta(e.target.value);setConfirmarTroca(false);}} placeholder="Rua, número, bairro, cidade e UF"/></label>
@@ -474,7 +499,7 @@ export function LevantamentoManual({valor,potenciaWp,hsp,perdasPct,alvo,onAplica
       {novoLocalGoogle&&<div className="shrink-0 border-t bg-amber-50 p-3 text-xs flex gap-3"><button type="button" className="rounded bg-red-700 text-white px-3 py-2" disabled={carregando} onClick={()=>void selecionarLocalGoogle(novoLocalGoogle,true)}>Substituir local e reiniciar desenho</button><button type="button" className="underline" onClick={()=>{setNovoLocalGoogle(undefined);setErro('');}}>Manter local e desenho atuais</button></div>}
       <footer className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2 bg-white">
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-700"><strong>{d.placas.length} placas · {potencia.toFixed(2)} kWp</strong><span>{areaSuperficie(d).toFixed(2)} m² de telhado</span>{d.placas.length>0&&<span>{Math.round(mensal)} kWh/mês</span>}</div>
-        <button type="button" disabled={carregando||!d.escalaConfirmada||!d.aguas.length||!d.placas.length} className="bg-[#004276] disabled:opacity-40 text-white rounded-lg px-4 py-2 text-sm font-bold" onClick={()=>{if(!d.modulo.produtoId&&!valor){setErro('Selecione uma placa cadastrada na aba Placas.');setAba('modulos');return;}onAplicar(d);}}>Aplicar levantamento</button>
+        <button type="button" disabled={carregando||!d.escalaConfirmada||!d.aguas.length||!d.placas.length} className="bg-[#004276] disabled:opacity-40 text-white rounded-lg px-4 py-2 text-sm font-bold" onClick={()=>{if(!d.modulo.placaId&&!d.modulo.produtoId&&!valor){setErro('Selecione uma placa cadastrada na aba Placas.');setAba('modulos');return;}onAplicar(d);}}>Aplicar levantamento</button>
       </footer>
     </div>
   );

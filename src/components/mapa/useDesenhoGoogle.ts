@@ -12,6 +12,7 @@ export interface EdicaoGoogle {
   onAviso: (mensagem: string) => void;
   aguaSelecionada?: string; onSelecionarAgua?: (id:string)=>void;
   placasSelecionadas?: string[];
+  onArrastarPlaca?: (id:string,delta:PontoLocal)=>void;
   onSelecionarPlaca?: (id:string)=>void;
   pontosEditaveis?: PontoLocal[];
   vertice?: number | null;
@@ -28,7 +29,21 @@ export function lerCameraGoogle(modo: 'satelite' | '3d', mapa: any): NonNullable
   return c ? { modo, latitude: c.lat, longitude: c.lng, altitude: c.altitude, distanciaM: mapa.range, inclinacao: mapa.tilt, azimute: ((mapa.heading ?? 0) % 360 + 360) % 360 } : null;
 }
 
+/** Quatro divisórias em cada eixo, em uma única linha ligada pelas bordas. */
+function gradeDaPlaca(pontos:PontoLocal[]):PontoLocal[] {
+  const [a,b,,c]=pontos;
+  const resultado:PontoLocal[]=[];
+  const ponto=(u:number,v:number)=>resultado.push({x:a.x+u*(b.x-a.x)+v*(c.x-a.x),y:a.y+u*(b.y-a.y)+v*(c.y-a.y)});
+  for(let i=1;i<5;i++){ponto(i/5,(i+1)%2);ponto(i/5,i%2);}
+  ponto(1,0);
+  for(let i=1;i<5;i++){ponto(i%2,i/5);ponto((i+1)%2,i/5);}
+  return resultado;
+}
+
 export function useDesenhoGoogle(instancia: { mapa: any; biblioteca?: any } | null, modo: 'satelite' | '3d', edicao: EdicaoGoogle, somenteLeitura=false) {
+  const grades=useRef(new Map<string,any>());
+  const sobrePlaca=useRef<string|null>(null);
+  const formasPlaca=useRef(new Map<string,any>());
   const atual = useRef(edicao); atual.current = edicao;
   useEffect(() => {
     if (!instancia || somenteLeitura) return;
@@ -80,12 +95,44 @@ export function useDesenhoGoogle(instancia: { mapa: any; biblioteca?: any } | nu
       return () => { a.remove(); b.remove(); clearTimeout(timer); };
     }
     mapa.addEventListener('gmp-click', clique);
-    const cancelar=()=>{ponteiro=null;liberado=null;clearTimeout(expirar);};
+    let arrasto: {id:string;inicio:PontoLocal;delta:PontoLocal;desenhos:{obj:any;pontos:PontoLocal[]}[];geo:NonNullable<ReturnType<typeof criarGeorreferencia>>} | null=null;
+    const posicaoNaTela=(x:number,y:number)=>{
+      const r=mapa.getBoundingClientRect();
+      return projetarClique3d({latitude:mapa.center.lat,longitude:mapa.center.lng,distanciaM:mapa.range,inclinacao:mapa.tilt,azimute:mapa.heading,fov:mapa.fov??35},
+        {largura:r.width,altura:r.height,x:x-r.left,y:y-r.top});
+    };
+    const mostrarDelta=(delta:PontoLocal)=>{
+      if(!arrasto)return;
+      const {geo,desenhos}=arrasto;
+      for(const {obj,pontos} of desenhos){
+        const deslocados=pontos.map(p=>({x:p.x+delta.x,y:p.y+delta.y}));
+        obj.path=deslocados.map(p=>({...geo.paraGeo(p),altitude:0.08}));
+        const grade=grades.current.get(obj);
+        if(grade)grade.path=gradeDaPlaca(deslocados).map(p=>({...geo.paraGeo(p),altitude:0.085}));
+      }
+    };
+    const cancelar=()=>{if(arrasto){mostrarDelta({x:0,y:0});arrasto=null;}ponteiro=null;liberado=null;clearTimeout(expirar);};
     let ultimoToque: {x:number; y:number; hora:number; ferramenta:string} | null = null;
     const descer=(e:PointerEvent)=>{
+      if(e.isPrimary===false && (arrasto||['placa','mover','remover'].includes(atual.current.ferramenta))){
+        e.preventDefault();e.stopPropagation();return;
+      }
       cancelar();
       if(e.button!==0||e.isPrimary===false||e.composedPath().some(el=>el!==mapa&&el instanceof Element&&el.matches('button,a,input,select,[role="button"]')))return;
       const ferramenta=atual.current.ferramenta;
+      const id=sobrePlaca.current;
+      if(id && atual.current.onArrastarPlaca && ['mover','navegar','placa'].includes(ferramenta)){
+        const geo=criarGeorreferencia(atual.current.dados);
+        const pos=posicaoNaTela(e.clientX,e.clientY);
+        if(geo && pos){
+          const ids=new Set(atual.current.placasSelecionadas?.includes(id)?atual.current.placasSelecionadas:[id]);
+          const desenhos=atual.current.dados.placas.filter(p=>ids.has(p.id)&&formasPlaca.current.has(p.id)).map(p=>({obj:formasPlaca.current.get(p.id),pontos:p.pontos}));
+          arrasto={id,inicio:geo.paraLocal(pos.lat,pos.lng),delta:{x:0,y:0},geo,desenhos};
+          ponteiro={x:e.clientX,y:e.clientY,id:e.pointerId,tratado:true,movido:false};
+          mapa.setPointerCapture(e.pointerId);
+          e.preventDefault();e.stopPropagation();return;
+        }
+      }
       const duplo=ferramenta!=='navegar' && ultimoToque?.ferramenta===ferramenta
         && Date.now()-ultimoToque.hora<350 && Math.hypot(e.clientX-ultimoToque.x,e.clientY-ultimoToque.y)<=4;
       if(duplo){
@@ -97,6 +144,18 @@ export function useDesenhoGoogle(instancia: { mapa: any; biblioteca?: any } | nu
     const mover=(e:PointerEvent)=>{
       if(ponteiro?.id!==e.pointerId)return;
       if(Math.hypot(e.clientX-ponteiro.x,e.clientY-ponteiro.y)>4)ponteiro.movido=true;
+      if(arrasto){
+        e.stopPropagation();
+        if(ponteiro.movido){
+          const pos=posicaoNaTela(e.clientX,e.clientY);
+          if(pos){
+            const p=arrasto.geo.paraLocal(pos.lat,pos.lng);
+            arrasto.delta={x:p.x-arrasto.inicio.x,y:p.y-arrasto.inicio.y};
+            mostrarDelta(arrasto.delta);
+          }
+        }
+        return;
+      }
       // O SDK precisa receber down/up para produzir gmp-click com a posição
       // real da malha. Só o movimento é interceptado em edição: assim um
       // pequeno deslocamento do mouse não arrasta o telhado sob o cursor.
@@ -106,6 +165,13 @@ export function useDesenhoGoogle(instancia: { mapa: any; biblioteca?: any } | nu
       const inicio=ponteiro;
       if(!inicio||inicio.id!==e.pointerId)return;
       if(Math.hypot(e.clientX-inicio.x,e.clientY-inicio.y)>4)inicio.movido=true;
+      if(arrasto){
+        mover(e);
+        const {id,delta}=arrasto;
+        mostrarDelta({x:0,y:0});arrasto=null;sobrePlaca.current=null;
+        if(inicio.movido)atual.current.onArrastarPlaca?.(id,delta);
+        else atual.current.onSelecionarPlaca?.(id);
+      }
       ultimoToque=inicio.movido ? null : {x:e.clientX,y:e.clientY,hora:Date.now(),ferramenta:atual.current.ferramenta};
       ponteiro=null;
       liberado=inicio;
@@ -121,17 +187,26 @@ export function useDesenhoGoogle(instancia: { mapa: any; biblioteca?: any } | nu
       // O duplo clique não pode reenquadrar/aproximar o telhado durante edição.
       e.preventDefault();e.stopPropagation();
     };
+    const bloquearCamera=(e:Event)=>{
+      if(!arrasto&&!['placa','mover','remover'].includes(atual.current.ferramenta))return;
+      if(e.type==='keydown'&&!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','+','-','=','PageUp','PageDown'].includes((e as KeyboardEvent).key))return;
+      e.preventDefault();e.stopPropagation();
+    };
+    mapa.addEventListener('wheel',bloquearCamera,{capture:true,passive:false});
+    mapa.addEventListener('keydown',bloquearCamera,true);
     mapa.addEventListener('dblclick',duploClique,true);
     const estabilidade = (e: Event & {isSteady?:boolean}) => { if(e.isSteady)camera(); };
     mapa.addEventListener('gmp-steadychange', estabilidade);
-    return () => { mapa.removeEventListener('gmp-click', clique); mapa.removeEventListener('pointerdown',descer,true);mapa.removeEventListener('pointerup',subir,true);mapa.removeEventListener('pointermove',mover,true);mapa.removeEventListener('pointercancel',cancelar,true);mapa.removeEventListener('dblclick',duploClique,true);mapa.removeEventListener('gmp-steadychange', estabilidade);cancelar(); clearTimeout(timer); };
+    return () => { mapa.removeEventListener('wheel',bloquearCamera,true);mapa.removeEventListener('keydown',bloquearCamera,true);mapa.removeEventListener('gmp-click', clique); mapa.removeEventListener('pointerdown',descer,true);mapa.removeEventListener('pointerup',subir,true);mapa.removeEventListener('pointermove',mover,true);mapa.removeEventListener('pointercancel',cancelar,true);mapa.removeEventListener('dblclick',duploClique,true);mapa.removeEventListener('gmp-steadychange', estabilidade);cancelar(); clearTimeout(timer); };
   }, [instancia, modo, somenteLeitura]);
 
   useEffect(() => {
-    if (!instancia || somenteLeitura || modo !== 'satelite') return;
+    if (!instancia || somenteLeitura) return;
+    const placas=['placa','mover','remover'].includes(edicao.ferramenta);
+    if(modo==='3d'){if(placas)instancia.mapa.stopCameraAnimation?.();return;}
     // Mesma regra do 3D: só Mover mapa arrasta ou aproxima por duplo clique.
     const navegar = edicao.ferramenta === 'navegar';
-    instancia.mapa.setOptions?.({ draggable: navegar, disableDoubleClickZoom: !navegar });
+    instancia.mapa.setOptions?.({ draggable: navegar, disableDoubleClickZoom: !navegar, gestureHandling:placas?'none':'cooperative', keyboardShortcuts:!placas });
   }, [instancia, modo, somenteLeitura, edicao.ferramenta]);
 
   const d = edicao.dados;
@@ -171,16 +246,43 @@ export function useDesenhoGoogle(instancia: { mapa: any; biblioteca?: any } | nu
       if (modo === 'satelite') {
         const maps = (window as any).google.maps;
         const objeto = linha ? new maps.Polyline({ path, zIndex: camada, strokeColor: cor, strokeWeight: 3, clickable: false, map: mapa })
-          : new maps.Polygon({ paths: path, zIndex: camada, fillColor: cor, fillOpacity: exportando||camada===30?1:0.5, strokeColor: contorno??(camada===30?'#93c5fd':cor), strokeWeight: contorno?4:espessura, clickable: selecionavel, map: mapa });
+          : new maps.Polygon({ paths: path, zIndex: camada, fillColor: cor, fillOpacity: exportando||camada===30?1:0.5, strokeColor: contorno??(camada===30?'#93c5fd':cor), strokeWeight: contorno?4:espessura, clickable: selecionavel, draggable:selecionarPlaca, map: mapa });
+        const grade=placaId ? new maps.Polyline({map:mapa,path:gradeDaPlaca(pontos).map(geo.paraGeo),strokeColor:'#afc6e1',strokeOpacity:.75,strokeWeight:.7,zIndex:camada+1,clickable:false}) : null;
         const listener=selecionavel?objeto.addListener('click',selecionar):undefined;
-        objetos.set(chave,{remover:()=>{listener?.remove();objeto.setMap(null);}});
+        let inicio:PontoLocal|null=null;
+        const inicioDrag=selecionarPlaca?objeto.addListener('dragstart',(e:any)=>{grade?.setVisible(false);if(e.latLng)inicio=geo.paraLocal(e.latLng.lat(),e.latLng.lng());}):null;
+        const fimDrag=selecionarPlaca?objeto.addListener('dragend',(e:any)=>{
+          grade?.setVisible(true);objeto.setPaths(path);
+          if(inicio && e.latLng){
+            const fim=geo.paraLocal(e.latLng.lat(),e.latLng.lng());
+            atual.current.onArrastarPlaca?.(placaId!,{x:fim.x-inicio.x,y:fim.y-inicio.y});
+          }
+          inicio=null;
+        }):null;
+        objetos.set(chave,{remover:()=>{listener?.remove();inicioDrag?.remove();fimDrag?.remove();grade?.setMap(null);objeto.setMap(null);}});
       } else {
         const Polygon=selecionavel?biblioteca.Polygon3DInteractiveElement:biblioteca.Polygon3DElement;
         const objeto = linha ? new biblioteca.Polyline3DElement({ path, zIndex: camada, strokeColor: cor, strokeWidth: 3, altitudeMode: 'RELATIVE_TO_MESH', drawsOccludedSegments: true })
           : new Polygon({ path, zIndex: camada, fillColor: cor + (exportando||camada===30?'ff':'80'), strokeColor: contorno??(camada===30?'#93c5fd':cor), strokeWidth: contorno?4:espessura, altitudeMode: 'RELATIVE_TO_MESH', drawsOccludedSegments: true });
         const clicar=(e:Event)=>{e.stopPropagation();selecionar();};
         if(selecionavel)objeto.addEventListener('gmp-click',clicar);
-        mapa.append(objeto); objetos.set(chave,{remover:()=>{objeto.removeEventListener('gmp-click',clicar);objeto.remove();}});
+        const entrar=()=>{sobrePlaca.current=placaId!;};
+        const sair=()=>{if(sobrePlaca.current===placaId)sobrePlaca.current=null;};
+        if(selecionarPlaca){
+          formasPlaca.current.set(placaId!,objeto);
+          objeto.addEventListener('gmp-pointerover',entrar);
+          objeto.addEventListener('gmp-pointermove',entrar);
+          objeto.addEventListener('gmp-pointerout',sair);
+        }
+        mapa.append(objeto);
+        const grade=placaId ? new biblioteca.Polyline3DElement({path:gradeDaPlaca(pontos).map(p=>({...geo.paraGeo(p),altitude:0.085})),strokeColor:'#adc6e0bb',strokeWidth:0.75,zIndex:camada+1,altitudeMode:'RELATIVE_TO_MESH'}) : null;
+        if(grade){mapa.append(grade);grades.current.set(objeto,grade);}
+        objetos.set(chave,{remover:()=>{
+          if(grade){grade.remove();grades.current.delete(objeto);}
+          if(placaId && formasPlaca.current.get(placaId)===objeto){formasPlaca.current.delete(placaId);sair();}
+          objeto.removeEventListener('gmp-pointerover',entrar);objeto.removeEventListener('gmp-pointermove',entrar);objeto.removeEventListener('gmp-pointerout',sair);
+          objeto.removeEventListener('gmp-click',clicar);objeto.remove();
+        }});
       }
     };
     const aguasComPlacas=new Set(d.placas.map(p=>p.aguaId));
