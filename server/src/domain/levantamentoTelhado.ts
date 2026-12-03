@@ -135,9 +135,81 @@ export function inserirPlaca(l:LevantamentoTelhado,centro:PontoLocal,paisagem=fa
 export function moverPlaca(l:LevantamentoTelhado,id:string,centro:PontoLocal):PlacaManual | null {
   const atual=l.placas.find(p=>p.id===id);
   if(!atual)return null;
-  const [a,b]=atual.pontos as [PontoLocal,PontoLocal];
-  const lado=Math.hypot(b.x-a.x,b.y-a.y);
-  const paisagem=Math.abs(lado-l.modulo.alturaM)<Math.abs(lado-l.modulo.larguraM);
-  const nova=inserirPlaca({...l,placas:l.placas.filter(p=>p.id!==id)},centro,paisagem);
-  return nova&&{...atual,aguaId:nova.aguaId,pontos:nova.pontos};
+  return transformarPlaca(l,atual,centro,0);
+}
+
+/** Gira no plano inclinado da água e projeta novamente os cantos na planta. */
+export function girarPlaca(l:LevantamentoTelhado,id:string,graus:number):PlacaManual | null {
+  const placa=l.placas.find(p=>p.id===id);
+  if(!placa||!Number.isFinite(graus))return null;
+  return transformarPlaca(l,placa,centroPlaca(placa),graus);
+}
+
+export function centroPlaca(placa:PlacaManual):PontoLocal {
+  return placa.pontos.reduce((c,p)=>({x:c.x+p.x/4,y:c.y+p.y/4}),{x:0,y:0});
+}
+
+function transformarPlaca(l:LevantamentoTelhado,placa:PlacaManual,centro:PontoLocal,graus:number,anterior=centroPlaca(placa),avisar?:(motivo:string)=>void){
+  const origem=l.aguas.find(a=>a.id===placa.aguaId);
+  if(!origem||!l.escalaConfirmada){avisar?.('Confirme a escala e a água da placa.');return null;}
+  const rad=Math.PI/180;
+  const ang=(origem.azimute-l.norte)*rad;
+  const co=Math.cos(ang),si=Math.sin(ang),fator=Math.cos(origem.inclinacao*rad);
+  const giro=graus*rad;
+  const cantos=placa.pontos.map(p=>{
+    const dx=p.x-anterior.x,dy=p.y-anterior.y;
+    const x=dx*co+dy*si,y=(-dx*si+dy*co)/fator;
+    return {x:x*Math.cos(giro)-y*Math.sin(giro),y:x*Math.sin(giro)+y*Math.cos(giro)};
+  });
+  for(const agua of [origem,...l.aguas.filter(a=>a.id!==origem.id)]){
+    if(graus!==0 ? agua!==origem : !dentro(centro,agua.pontos))continue;
+    const direcao=(agua.azimute-l.norte)*rad,escala=Math.cos(agua.inclinacao*rad);
+    const pontos=cantos.map(({x,y})=>({
+      x:centro.x+x*Math.cos(direcao)-y*escala*Math.sin(direcao),
+      y:centro.y+x*Math.sin(direcao)+y*escala*Math.cos(direcao)
+    }));
+    const obstaculos=l.obstaculos.map(o=>o.pontos);
+    if(!cabe(pontos,agua.pontos,obstaculos,l.recuoM)){
+      if(avisar){
+        if(!cabe(pontos,agua.pontos,[],0))avisar('Uma placa ultrapassa o contorno de '+agua.nome+'.');
+        else if(!cabe(pontos,agua.pontos,[],l.recuoM))avisar('Uma placa entra no recuo de '+l.recuoM+' m de '+agua.nome+'.');
+        else avisar('Uma placa invade um obstáculo ou seu recuo em '+agua.nome+'.');
+      }
+      continue;
+    }
+    if(l.placas.some(p=>p.id!==placa.id&&sobrepoe(p.pontos,pontos))){
+      avisar?.('A posição final sobrepõe outra placa.');continue;
+    }
+    return {...placa,aguaId:agua.id,pontos};
+  }
+  return null;
+}
+
+/** Valida o lote inteiro antes de devolver a nova disposição das placas. */
+export function transformarSelecao(l:LevantamentoTelhado,ids:string[],acao:{graus:number}|{destino:PontoLocal},avisar?:(motivo:string)=>void):PlacaManual[] | null {
+  const selecionadas=new Set(ids);
+  const base=l.placas.find(p=>p.id===ids[0]);
+  if(!base)return null;
+  const origem=centroPlaca(base);
+  const grupo=l.placas.filter(p=>selecionadas.has(p.id));
+  const pivo=grupo.reduce((s,p)=>{
+    const c=centroPlaca(p);
+    return {x:s.x+c.x/grupo.length,y:s.y+c.y/grupo.length};
+  },{x:0,y:0});
+  const outras=l.placas.filter(p=>!selecionadas.has(p.id));
+  const novas=new Map<string,PlacaManual>();
+  for(const placa of l.placas){
+    if(!selecionadas.has(placa.id))continue;
+    const centro=centroPlaca(placa);
+    if('destino' in acao){
+      centro.x+=acao.destino.x-origem.x;
+      centro.y+=acao.destino.y-origem.y;
+    }
+    const nova='graus' in acao
+      ? transformarPlaca({...l,placas:outras},placa,pivo,acao.graus,pivo,avisar)
+      : transformarPlaca({...l,placas:outras},placa,centro,0);
+    if(!nova)return null;
+    outras.push(nova);novas.set(placa.id,nova);
+  }
+  return l.placas.map(p=>novas.get(p.id)??p);
 }

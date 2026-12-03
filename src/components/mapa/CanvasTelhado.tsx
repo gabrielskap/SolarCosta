@@ -60,7 +60,7 @@ export function CanvasTelhado({largura,altura,resetKey,children,onPonto,expandid
         setCamera(limitarCamera({...a.camera,centro:{x:a.camera.centro.x+a.inicio.x-p.x,y:a.camera.centro.y+a.inicio.y-p.y}},largura,altura));
       }}
       onPointerUp={encerrar} onPointerCancel={encerrar} onLostPointerCapture={()=>{arrasto.current=null;setArrastando(false);}}
-      onClickCapture={e=>{if(navegar||ignorarClique.current||e.shiftKey){e.stopPropagation();ignorarClique.current=false;}}}
+      onClickCapture={e=>{if((navegar&&!interacao)||ignorarClique.current){e.stopPropagation();ignorarClique.current=false;}}}
       onClick={e=>{
         if(!onPonto||!ref.current)return;
         const matriz=ref.current.getScreenCTM();if(!matriz)return;

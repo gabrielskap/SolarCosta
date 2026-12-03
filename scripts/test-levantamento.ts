@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { areaPoligono, areaSuperficie, cabe, distribuir, escalaSatelite, inserirPlaca, moverPlaca, poligonoValido, sobrepoe, type LevantamentoTelhado } from '../src/utils/levantamentoTelhado.ts';
+import { areaPoligono, areaSuperficie, cabe, distribuir, escalaSatelite, girarPlaca, inserirPlaca, moverPlaca, poligonoValido, sobrepoe, type LevantamentoTelhado } from '../src/utils/levantamentoTelhado.ts';
 import {posicaoSolar,incidenciaDireta} from '../src/utils/posicaoSolar.ts';
 import {aproximarCamera,limitarCamera} from '../src/utils/cameraTelhado.ts';
 import { dimensionar } from '../src/utils/solar.ts';
@@ -66,3 +66,19 @@ assert.deepEqual(limitarCamera({zoom:4,centro:{x:-100,y:999}},100,80),{zoom:4,ce
 assert.equal(aproximarCamera(camera,100,camera.centro,100,80).zoom,12);
 assert.equal(aproximarCamera(camera,0.1,camera.centro,100,80).zoom,1);
 console.log('OK: zoom ancorado, retorno ao enquadramento e limites de navegação.');
+
+const inclinada={...l,aguas:[{...l.aguas[0],inclinacao:35,azimute:20}]};
+const original=inserirPlaca(inclinada,{x:5,y:5})!;
+const girada=girarPlaca({...inclinada,placas:[original]},original.id,5)!;
+assert(girada && girada.id===original.id);
+const copiada=levantamentoTelhadoSchema.parse(JSON.parse(JSON.stringify({...inclinada,placas:[girada]})));
+assert.deepEqual(copiada.placas[0].pontos,girada.pontos);
+const inversa=girarPlaca({...inclinada,placas:[girada]},girada.id,-5)!;
+const traduzida=moverPlaca({...inclinada,placas:[girada]},girada.id,{x:6,y:5})!;
+original.pontos.forEach((p,i)=>{
+  assert(Math.hypot(inversa.pontos[i].x-p.x,inversa.pontos[i].y-p.y)<1e-8);
+  assert(Math.abs(traduzida.pontos[i].x-girada.pontos[i].x-1)<1e-8);
+});
+const borda=inserirPlaca(l,{x:0.85,y:4})!;
+assert.equal(girarPlaca({...l,placas:[borda]},borda.id,90),null);
+console.log('OK: giro em água inclinada, recuo, movimento e persistência da orientação.');
